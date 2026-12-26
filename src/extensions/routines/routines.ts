@@ -34,11 +34,6 @@ export const ROUTINE_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([SCHEDULE_PRO
 /** A run's first message: what its routine asks, sent by no one. */
 export const ROUTINE_MESSAGE = "routines.message";
 /**
- * A decision on a proposed routine as the message it was before its call waited for it: approved or not, and the
- * routine it made. Only transcripts from then have it.
- */
-export const ROUTINE_DECISION = "routines.decision";
-/**
  * How the request ID of a run's first message starts: a retry of the run finds the message by it, and a restart tells
  * it from a person's, which it watches for its writer.
  */
@@ -456,10 +451,11 @@ export function routineProposalOf(details: unknown): RoutineProposal | undefined
 }
 
 /** A decision on a proposed routine: what the card did, whether the person approved it, and what became of it. */
-export type RoutineOutcome = CarriedOut & { action?: RoutineProposal["action"]; approved: boolean; title: string };
-
-/** What a `routines.decision` entry keeps: the call it decides on, what became of it, and by whom (`by`, an address). */
-export type RoutineDecisionData = RoutineOutcome & { call: string; by?: string };
+export type RoutineOutcome = CarriedOut & {
+	action: NonNullable<RoutineProposal["action"]>;
+	approved: boolean;
+	title: string;
+};
 
 /**
  * What became of the proposal whose card kept `details`, `approved` or not; `over` once its call is. A call still under

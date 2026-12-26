@@ -96,7 +96,12 @@ const MOVED = [
 	"sandbox.ownership",
 ];
 
-/** Every row but those of the documents that may change, and the counters. */
+/** The kinds of the answers to cards that were messages, whose row may change: told by a test of their own. */
+const ANSWERS = ["approvals.decision", "calendar.decision", "library.grant", "routines.decision"];
+
+const kindOf = (row: Row): string => JSON.parse(row.record as string).kind;
+
+/** Every row but those of the documents and the answers that may change, and the counters. */
 function others(rows: Rows): Rows {
 	const ids = new Set((rows.documents ?? []).filter((row) => MOVED.includes(row.kind as string)).map((row) => row.id));
 	const known = new Set(["documents", "record_ids", "document_revisions"]);
@@ -105,7 +110,9 @@ function others(rows: Rows): Rows {
 			.filter(([table]) => table !== "durable_metadata")
 			.map(([table, kept]) => [
 				table,
-				known.has(table) ? kept.filter((row: Row) => !ids.has((row.id ?? row.document_id) as never)) : kept,
+				known.has(table)
+					? kept.filter((row: Row) => !ids.has((row.id ?? row.document_id) as never))
+					: kept.filter((row) => table !== "entries" || !ANSWERS.includes(kindOf(row))),
 			]),
 	);
 }
@@ -331,7 +338,7 @@ test("the question asked last and the calendar's writes, which nothing reads, go
 
 	const lines = printed(t);
 	await moveToOwners(path);
-	assert.deepEqual(lines.slice(1), [
+	assert.deepEqual(lines.slice(2), [
 		"a change to the calendar approved in conversation 807 was cut off as the app stopped: it may be saved or not, so look in the calendar",
 	]);
 	const after = rowsOf(path);
@@ -344,12 +351,234 @@ test("the question asked last and the calendar's writes, which nothing reads, go
 	assert.ok((after.document_revisions ?? []).every((row) => ids.has(row.document_id as number)));
 });
 
+/** The entries of the conversations, by id, as their row has them: to the letter. */
+const entriesOf = (rows: Rows) => new Map((rows.entries ?? []).map((row) => [row.id as number, row.record as string]));
+
+/** An older kind of a past answer, in a message's row or in a queue. */
+const olderKinds = /"kind":"(?:calendar\.decision|library\.grant|routines\.decision)"/;
+
+test("every past answer to a card is of one kind, which names its tool, what was picked and what the app made of it, and the model reads what it read", async (t) => {
+	const path = databaseOf(t, OWNERS);
+	const before = entriesOf(rowsOf(path));
+	printed(t);
+	await moveToOwners(path);
+	const rows = rowsOf(path);
+	const after = entriesOf(rows);
+
+	const by = ALEX;
+	const link = "https://www.google.com/calendar/event?eid=";
+	const failed = 'Rate limit (HTTP 403); the service account needs "Make changes to events" on the family calendar';
+	const swimming = { title: "Swimming", result: "done", eventId: "made-1", link: `${link}made1` };
+	const others = [
+		{ title: "Fair", result: "refused" },
+		{ title: "Too many", result: "failed", error: failed },
+		{ title: "Lost", result: "unknown", error: "socket closed" },
+	];
+	const judo = { title: "Judo", result: "done", eventId: "made-2", link: `${link}made2` };
+	const change = (action: string, ...events: object[]) => ({ outcome: { action, events }, by });
+	const files = (allowed: string[], refused: string[]) => ({ outcome: { allowed, refused }, by });
+	const routine = (action: string, approved: boolean, title: string, made = {}) => ({
+		outcome: { action, approved, title, ...made },
+		by,
+	});
+	const [once, refuse] = [{ answer: "once" }, { answer: "refuse" }];
+	const became: Record<number, Json> = {
+		303: {
+			call: "cal-1",
+			tool: "calendar_create",
+			...once,
+			choice: [0, 2, 3],
+			...change("create", swimming, ...others),
+		},
+		313: {
+			call: "cal-2",
+			tool: "calendar_create",
+			...refuse,
+			...change("create", { title: "Party", result: "refused" }),
+		},
+		323: {
+			...{ call: "cal-3", tool: "calendar_update", ...once, choice: [0] },
+			...change("update", { title: "Piano", result: "done", eventId: "piano" }),
+		},
+		333: {
+			...{ call: "cal-4", tool: "calendar_delete", ...once, choice: [0] },
+			...change("delete", { title: "Dentist", result: "done", eventId: "dentist" }),
+		},
+		345: { call: "cal-5", tool: "calendar_create", ...once, choice: [0], ...change("create", judo) },
+		356: {
+			...{ call: "grant-1", tool: "library_request", ...once, choice: ["library/lease.txt"] },
+			...files(["library/lease.txt"], ["library/will.txt"]),
+		},
+		366: { call: "grant-2", tool: "library_request", ...refuse, ...files([], ["library/will.txt"]) },
+		378: {
+			...{ call: "plan-1", tool: "schedule_propose", ...once },
+			...routine("create", true, "Water the plants", { family: false, routine: 1 }),
+		},
+		390: {
+			...{ call: "plan-2", tool: "schedule_propose", ...once },
+			...routine("create", true, "Bins", { family: false, routine: 2 }),
+		},
+		401: { call: "plan-3", tool: "schedule_propose", ...refuse, ...routine("create", false, "Nothing") },
+		412: {
+			...{ call: "plan-7", tool: "schedule_propose", ...once },
+			...routine("create", true, "The day", { family: false, routine: 3 }),
+		},
+		424: {
+			...{ call: "plan-6", tool: "schedule_propose", ...once },
+			...routine("create", true, "Dinner", { family: true, routine: 4 }),
+		},
+		596: {
+			...{ call: "plan-4", tool: "schedule_propose", ...once },
+			...routine("update", true, "Water the plants", { routine: 1 }),
+		},
+		610: { call: "plan-5", tool: "schedule_delete", ...once, ...routine("delete", true, "Bins", { routine: 2 }) },
+	};
+	// The tool is the one the model called, wherever in the conversation or its source it did.
+	const called = new Map(
+		[...after.values()].flatMap((record) =>
+			(JSON.parse(record).model ?? [])
+				.flatMap((message: Json) => (message.role === "assistant" ? message.content : []))
+				.flatMap((part: Json) => (part.type === "toolCall" ? [[part.id, part.name]] : [])),
+		),
+	);
+	const changed = [...before].filter(([id, record]) => after.get(id) !== record).map(([id]) => id);
+	assert.deepEqual(changed, Object.keys(became).map(Number));
+	for (const id of changed) {
+		const record = before.get(id) ?? "";
+		const { kind, data } = JSON.parse(record);
+		const now = JSON.parse(after.get(id) ?? "");
+		assert.deepEqual([now.kind, now.data], ["approvals.decision", became[id]], String(id));
+		assert.equal(called.get(now.data.call), now.data.tool);
+		const were = `{"kind":${JSON.stringify(kind)},"data":${JSON.stringify(data)},`;
+		assert.ok(record.startsWith(were), "the kind and what it keeps come first");
+		const are = `{"kind":"approvals.decision","data":${JSON.stringify(now.data)},`;
+		assert.equal(after.get(id), are + record.slice(were.length), "the rest of the row is the same to the letter");
+	}
+	for (const [id, record] of after) {
+		const { kind, data } = JSON.parse(record);
+		if (kind === "approvals.decision" && !(id in became)) {
+			assert.deepEqual(Object.keys(data), ["call", "tool", "answer", "by"], "one to a held call was of this shape");
+		}
+	}
+	assert.doesNotMatch(JSON.stringify(rows).replaceAll('\\"', '"'), olderKinds);
+	assert.equal([...after.values()].filter((record) => record.startsWith('{"kind":"questions.answer"')).length, 1);
+});
+
+test("an answer from before one said who, what it did or what had gone is read, and one a limit kept from the model stays so", async (t) => {
+	const change = (id: number, what: string) => `UPDATE entries SET record = ${what} WHERE id = ${id};`;
+	const path = databaseOf(
+		t,
+		`${OWNERS}
+			${change(345, `json_set(json_remove(record, '$.model', '$.data.by'), '$.data.withheld', 1797402661502)`)}
+			${change(366, `json_set(record, '$.data.refused', json('[]'), '$.data.gone', json('["library/will.txt"]'))`)}
+			${change(378, `json_set(json_remove(record, '$.data.action', '$.data.by', '$.data.routine'), '$.data.missed', 'stale')`)}`,
+	);
+	const lines = printed(t);
+	await moveToOwners(path);
+	const after = entriesOf(rowsOf(path));
+	const read = (id: number) => JSON.parse(after.get(id) ?? "");
+	assert.deepEqual(
+		[read(345).data.answer, read(345).data.withheld, "by" in read(345).data, "model" in read(345)],
+		["once", 1797402661502, false, false],
+	);
+	assert.deepEqual(read(366).data, {
+		...{ call: "grant-2", tool: "library_request", answer: "refuse" },
+		outcome: { allowed: [], refused: [], gone: ["library/will.txt"] },
+		by: ALEX,
+	});
+	assert.deepEqual(read(378).data, {
+		...{ call: "plan-1", tool: "schedule_propose", answer: "once" },
+		outcome: { action: "create", approved: true, title: "Water the plants", family: false, missed: "stale" },
+	});
+	assert.equal(lines.filter((line) => line.includes("can't be read")).length, 0);
+});
+
+test("an answer that waits in a queue becomes one of the same kind, whole or in a change of the queue, and the rest waits as it did", async (t) => {
+	const decision = (call: string, title: string) => ({
+		kind: "calendar.decision",
+		data: { call, action: "create", events: [{ title, result: "done" }], by: SAM },
+	});
+	const typed = {
+		id: 9001,
+		mode: "steer",
+		content: "hi",
+		entry: { kind: "conversations.message", data: { text: "hi" } },
+	};
+	const [first, second] = [decision("cut-calendar", "Swim"), decision("cal-8", "Judo")];
+	const waiting = { id: 9002, mode: "followUp", content: "Yes.", entry: first, onAbort: "keep" };
+	const written = { id: 9003, mode: "write", entry: { ...second, data: { ...second.data, withheld: 5 } } };
+	// Alex's conversation 807, where that change was begun: it was told of, so it was not cut off.
+	const queue = "(SELECT id FROM documents WHERE kind = 'pi.inbox' AND owner_id = 807)";
+	const path = databaseOf(
+		t,
+		`${OWNERS}
+			UPDATE document_revisions SET content = '${JSON.stringify({ items: [typed, waiting] })}' WHERE document_id = ${queue};
+			INSERT INTO document_revisions SELECT ${queue}, 9000, 'delta', 1, '${JSON.stringify([["p", ["items"], 2, 0, [written]]])}';
+			UPDATE durable_metadata SET next_seq = 9001;`,
+	);
+	const lines = printed(t);
+	await moveToOwners(path);
+	const rows = rowsOf(path);
+	const queues = documents(rows, "pi.inbox").filter(({ value }) => value.items.length > 0);
+	const now = (title: string) => ({
+		...{ tool: "calendar_create", answer: "once", choice: [0] },
+		outcome: { action: "create", events: [{ title, result: "done" }] },
+		by: SAM,
+	});
+	assert.deepEqual(
+		queues.map(({ conversation, version, value }) => [conversation, version, value]),
+		[
+			[
+				807,
+				1,
+				{
+					items: [
+						typed,
+						{ ...waiting, entry: { kind: "approvals.decision", data: { call: "cut-calendar", ...now("Swim") } } },
+						{ ...written, entry: { kind: "approvals.decision", data: { call: "cal-8", ...now("Judo"), withheld: 5 } } },
+					],
+				},
+			],
+		],
+	);
+	assert.doesNotMatch(JSON.stringify(rows).replaceAll('\\"', '"'), olderKinds);
+	assert.ok(!lines.some((line) => line.includes("was cut off")));
+});
+
+for (const [what, id, change] of [
+	["a call it doesn't name", 303, "json_remove(record, '$.data.call')"],
+	["no event", 303, "json_remove(record, '$.data.events')"],
+	["an event with no title", 303, "json_remove(record, '$.data.events[1].title')"],
+	["an event that became what nobody knows", 303, "json_set(record, '$.data.events[1].result', 'moved')"],
+	["a change that is none", 303, "json_set(record, '$.data.action', 'copy')"],
+	["files that are no list", 356, "json_set(record, '$.data.refused', 'library/will.txt')"],
+	["a routine with no title", 378, "json_remove(record, '$.data.title')"],
+	["a routine nobody decided on", 378, "json_remove(record, '$.data.approved')"],
+	["an answer that is none, to a held call", 272, "json_set(record, '$.data.answer', 'maybe')"],
+	["nothing", 356, "json_remove(record, '$.data')"],
+] as const) {
+	test(`a past answer that keeps ${what} doesn't stop the app: it is kept whole as a plain message, and told`, async (t) => {
+		const path = databaseOf(t, `${OWNERS} UPDATE entries SET record = ${change} WHERE id = ${id};`);
+		const before = entriesOf(rowsOf(path));
+		const lines = printed(t);
+		await moveToOwners(path);
+		const after = entriesOf(rowsOf(path));
+		const was = before.get(id) ?? "";
+		assert.equal(after.get(id), was.replace(/"kind":"[a-z.]+"/, '"kind":"pi.user"'));
+		assert.deepEqual(
+			lines.filter((line) => line.includes("can't be read")),
+			["a past answer to a card in conversation 242 can't be read: it is kept, and shows as the text the model read"],
+		);
+		assert.doesNotMatch([...after.values()].join("\n"), olderKinds);
+	});
+}
+
 test("a second start changes nothing", async (t) => {
 	const path = databaseOf(t, OWNERS);
 	const lines = printed(t);
 	await moveToOwners(path);
 	const once = rowsOf(path);
-	assert.equal(lines.splice(0).length, 2);
+	assert.equal(lines.splice(0).length, 3);
 	await moveToOwners(path);
 	assert.deepEqual(rowsOf(path), once);
 	assert.deepEqual(lines, []);
@@ -412,12 +641,34 @@ for (const [what, sql, said] of [
 
 test("a database from before today's names is brought up to date by both conversions, in one start", async (t) => {
 	const path = databaseOf(t, OLDER);
-	printed(t);
+	const lines = printed(t);
 	await renameStored(path);
 	const before = rowsOf(path);
 	await moveToOwners(path);
 	const after = rowsOf(path);
 	assert.deepEqual(others(after), others(before));
+	assert.ok(!lines.some((line) => line.includes("can't be read")));
+	assert.doesNotMatch(JSON.stringify(after).replaceAll('\\"', '"'), olderKinds);
+	const [were, are] = [entriesOf(before), entriesOf(after)];
+	const answers = [...were].filter(([, record]) => ANSWERS.includes(JSON.parse(record).kind));
+	assert.deepEqual(
+		answers.map(([id, record]) => {
+			const { kind, data } = JSON.parse(are.get(id) ?? "");
+			// The rest of the row, from what the model read on, is the same to the letter.
+			const rest = record.slice(record.indexOf(',"model":'));
+			assert.equal(are.get(id), `{"kind":"approvals.decision","data":${JSON.stringify(data)}${rest}`);
+			return [kind, data.tool, data.answer, Object.keys(data.outcome ?? {})];
+		}),
+		[
+			["approvals.decision", "library_request", "once", ["allowed", "refused"]],
+			["approvals.decision", "calendar_create", "once", ["action", "events"]],
+			["approvals.decision", "note_edit", "always", []],
+			...Array(3).fill([
+				...["approvals.decision", "schedule_propose", "once"],
+				["action", "approved", "title", "family", "routine"],
+			]),
+		],
+	);
 	assert.deepEqual(documents(after, "connectors.allowed"), []);
 	assert.deepEqual(
 		documents(after, "connectors.switches").map(({ conversation, value }) => [conversation, value]),

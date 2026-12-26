@@ -1,7 +1,8 @@
 // What an older version of the app stored, brought up to date before anything else reads the database: what one
 // extension kept for another is its owner's now, and what nothing reads any more is gone. The connectors kept the modes
 // of every tool, the tools a person allowed in a conversation, the family's apps' builder, Cliquet's tokens and the
-// calendar's account. It runs after the renaming (`stored-names.ts`).
+// calendar's account. And the answers to cards that were messages, a kind for each card, are of one kind, the
+// approvals'. It runs after the renaming (`stored-names.ts`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { SqliteExecutor } from "@earendil-works/chord/sqlite";
@@ -21,14 +22,28 @@ const MARK = { kind: "sandbox.ownership", version: 2 };
 /** A document as an older version stored it, of the kinds below, by its row. */
 type Older = { id: number; kind: string; conversation: number; version: number; value: unknown };
 
+/** A message as it is stored: of which kind, and what it keeps beside what the model reads. */
+type Message = { kind: string; data?: unknown };
+
+/** The answers to cards that were messages: those in the transcripts, by their row, and the queues with one waiting. */
+type Answers = {
+	placed: (Message & { id: number; conversation: number })[];
+	queues: { id: number; conversation: number; version: number; items: Waiting[] }[];
+};
+/** An item of a conversation's queue, with the message it becomes. */
+type Waiting = { entry?: Message };
+
 /**
- * What the conversion writes: new documents, and what the older ones hold now, under `kind`. And the conversations where
- * a change to the calendar was cut off (`cutOff`).
+ * What the conversion writes: new documents, and what the older ones hold now, under `kind`; and the messages that
+ * change, by their row. And what it says after: the conversations where a change to the calendar was cut off
+ * (`cutOff`), and those with an answer it can't read (`unread`).
  */
 type Plan = {
 	added: NewDocument[];
 	changed: { id: number; kind: string; version: number; content: unknown }[];
+	answers: (Message & { id: number })[];
 	cutOff: number[];
+	unread: number[];
 };
 
 /** The older documents that hold something of another extension's or of nobody's, with the versions this code reads. */
@@ -73,7 +88,7 @@ export async function moveToOwners(path: string): Promise<void> {
 					`version ${SCHEMA_VERSION} only`,
 			);
 		}
-		const { added, changed, cutOff } = planned(path, older, await decidedCalls(db));
+		const { added, changed, answers, cutOff, unread } = planned(path, older, await pastAnswers(db, storage));
 		await db.transaction(async (tx) => {
 			const there = await tx.all<{ kind: string }>(
 				"SELECT DISTINCT kind FROM documents WHERE kind IN (SELECT value FROM json_each(?))",
@@ -88,6 +103,9 @@ export async function moveToOwners(path: string): Promise<void> {
 			for (const document of changed) {
 				await storeWhole(tx, document);
 			}
+			for (const answer of answers) {
+				await storeAnswer(tx, answer);
+			}
 			for (const document of added) {
 				await addDocument(tx, document);
 			}
@@ -100,6 +118,15 @@ export async function moveToOwners(path: string): Promise<void> {
 		});
 		if (added.length > 0) {
 			console.log(`gave each extension what another stored for it: ${added.length} new documents`);
+		}
+		if (answers.length > 0) {
+			console.log(`made one kind of the past answers to cards: ${answers.length} messages`);
+		}
+		for (const conversation of unread) {
+			console.error(
+				`a past answer to a card in conversation ${conversation} can't be read: it is kept, and shows as the text the ` +
+					"model read",
+			);
 		}
 		for (const conversation of cutOff) {
 			console.error(
@@ -130,22 +157,41 @@ async function olderDocuments(db: SqliteExecutor, storage: SqliteStorage): Promi
 	return older;
 }
 
-/** The calls that proposed a change to the calendar and were told what became of it, each after its conversation. */
-async function decidedCalls(db: SqliteExecutor): Promise<ReadonlySet<string>> {
-	const rows = await db.all<{ decided: string }>(
-		"SELECT conversation_id || ' ' || (record->>'$.data.call') AS decided FROM entries WHERE record->>'$.kind' = 'calendar.decision'",
+/** The kinds of an answer to a card that was a message. That of the questions stays as it is. */
+const ANSWERS = ["approvals.decision", "calendar.decision", "library.grant", "routines.decision"];
+
+/** The answers to cards that were messages, in the transcripts and in the queues. */
+async function pastAnswers(db: SqliteExecutor, storage: SqliteStorage): Promise<Answers> {
+	const kinds = JSON.stringify(ANSWERS);
+	const rows = await db.all<{ id: number; conversation: number; kind: string; data: string | null }>(
+		`SELECT id, conversation_id AS conversation, record ->> '$.kind' AS kind, record -> '$.data' AS data FROM entries
+			WHERE record ->> '$.kind' IN (SELECT value FROM json_each(?)) ORDER BY id`,
+		kinds,
 	);
-	return new Set(rows.map(({ decided }) => decided));
+	const placed = rows.map(({ data, ...row }) => ({ ...row, data: data === null ? undefined : JSON.parse(data) }));
+	const waiting = await db.all<{ id: number; conversation: number }>(
+		`SELECT id, owner_id AS conversation FROM documents
+			WHERE kind = 'pi.inbox' AND retired_at IS NULL AND EXISTS (SELECT 1 FROM document_revisions, json_each(?)
+				WHERE document_id = documents.id AND instr(content, '"' || value || '"') > 0) ORDER BY id`,
+		kinds,
+	);
+	const queues: Answers["queues"] = [];
+	for (const row of waiting) {
+		const stored = await storage.document(row.id as DocumentId, "current", BACKGROUND_CONTEXT);
+		const { items = [] } = (stored?.value ?? {}) as { items?: Waiting[] };
+		queues.push({ ...row, version: stored?.version ?? 1, items });
+	}
+	return { placed, queues };
 }
 
-/** Every change to make of `older`, or an error that says why nothing is changed. `decided` is `decidedCalls`. */
-function planned(path: string, older: readonly Older[], decided: ReadonlySet<string>): Plan {
+/** Every change to make of `older` and of `answers`, or an error that says why nothing is changed. */
+function planned(path: string, older: readonly Older[], answers: Answers): Plan {
 	for (const { kind, version } of older) {
 		if (READ[kind]?.includes(version) !== true) {
 			throw notRenamed(path, `${kind} is at version ${version}, which this version of the app can't read`);
 		}
 	}
-	const plan: Plan = { added: [], changed: [], cutOff: [] };
+	const plan: Plan = { added: [], changed: [], answers: [], cutOff: [], unread: [] };
 	const only = (kind: string) => older.find((document) => document.kind === kind);
 	modesMoved(path, plan, only("connectors.catalog"), only("connectors.choices"));
 	tokensMoved(plan, only("connectors.credentials"));
@@ -161,16 +207,143 @@ function planned(path: string, older: readonly Older[], decided: ReadonlySet<str
 	}
 	// `calendar.writes` goes whole (`dropUnread`): the calls whose change the app began to write. One that was told
 	// nothing since is a change the app stopped in the middle of, which its card can't tell any more.
+	const decided = decidedCalls(answers);
 	for (const { conversation, value } of older.filter(({ kind }) => kind === "calendar.writes")) {
 		if ((value as { calls: string[] }).calls.some((call) => !decided.has(`${conversation} ${call}`))) {
 			plan.cutOff.push(conversation);
 		}
 	}
-	// What comes next goes here, in the same conversion, before a version of the app that has it is released: the past
-	// answers in the transcripts (`calendar.decision`, `library.grant` and `routines.decision`, which become
-	// `approvals.decision`).
+	answersMoved(plan, answers);
 	return plan;
 }
+
+/** The calls that proposed a change to the calendar and were told what became of it, each after its conversation. */
+function decidedCalls({ placed, queues }: Answers): ReadonlySet<string> {
+	const waiting = queues.flatMap(({ conversation, items }) =>
+		items.flatMap(({ entry }) => (entry === undefined ? [] : [{ ...entry, conversation }])),
+	);
+	return new Set(
+		[...placed, ...waiting]
+			.filter(({ kind }) => kind === "calendar.decision")
+			.map(({ conversation, data }) => `${conversation} ${(data as { call?: unknown } | null | undefined)?.call}`),
+	);
+}
+
+/**
+ * Every answer to a card that was a message becomes an `approvals.decision`: the call, its tool, whether it was allowed,
+ * what was picked on the card, and what the app, which carried it out itself, made of it (`outcome`). What the model
+ * read of it does not change.
+ *
+ * One that can't be read decides on nothing any more, unlike a mode: it doesn't keep the app from starting. It is kept
+ * whole as a plain message, `pi.user`, which shows the text the model read, and the app says so.
+ */
+function answersMoved(plan: Plan, { placed, queues }: Answers): void {
+	const moved = (message: Message, conversation: number): Message => {
+		const data = answerOf(message);
+		if (data === undefined) {
+			plan.unread.push(conversation);
+			return { ...message, kind: "pi.user" };
+		}
+		return { ...message, kind: "approvals.decision", data };
+	};
+	for (const { id, conversation, kind, data } of placed) {
+		const answer = moved({ kind, data }, conversation);
+		// Those the approvals had already are of that shape, with nothing carried out.
+		if (answer.kind !== kind) {
+			plan.answers.push({ id, ...answer });
+		}
+	}
+	for (const { id, conversation, version, items } of queues) {
+		const content = {
+			items: items.map((item) =>
+				item.entry !== undefined && ANSWERS.includes(item.entry.kind)
+					? { ...item, entry: moved(item.entry, conversation) }
+					: item,
+			),
+		};
+		plan.changed.push({ id, kind: "pi.inbox", version, content });
+	}
+}
+
+/** What an older answer to a card keeps: the fields of each kind, and of all of them the call, who, and when a limit kept it. */
+type StoredAnswer = {
+	call?: unknown;
+	by?: unknown;
+	withheld?: unknown;
+	tool?: unknown;
+	answer?: unknown;
+	action?: unknown;
+	events?: unknown;
+	allowed?: unknown;
+	refused?: unknown;
+	gone?: unknown;
+	approved?: unknown;
+	title?: unknown;
+	missed?: unknown;
+};
+
+/** What an answer to a card keeps now, from what an older version kept; `undefined` when it can't be read. */
+function answerOf({ kind, data }: Message): object | undefined {
+	const stored = (typeof data === "object" && data !== null ? data : {}) as StoredAnswer;
+	const { call, by, withheld, ...outcome } = stored;
+	if (typeof call !== "string" || (by !== undefined && typeof by !== "string")) {
+		return undefined;
+	}
+	const whose = { ...(by === undefined ? {} : { by }), ...(withheld === undefined ? {} : { withheld }) };
+	const carriedOut = (tool: string, picked: boolean, choice: unknown[] | undefined, made: object) => ({
+		call,
+		tool,
+		answer: picked ? "once" : "refuse",
+		...(picked && choice !== undefined ? { choice } : {}),
+		outcome: made,
+		...whose,
+	});
+	const { action = "create" } = outcome;
+	const known = action === "create" || action === "update" || action === "delete";
+	switch (kind) {
+		case "approvals.decision":
+			return typeof stored.tool === "string" && ["once", "always", "refuse"].includes(stored.answer as string)
+				? stored
+				: undefined;
+		case "calendar.decision": {
+			const { events } = outcome;
+			if (outcome.action === undefined || !known || !Array.isArray(events) || !events.every(isEvent)) {
+				return undefined;
+			}
+			// What was picked, by its place on the card: whatever became of it, but a no.
+			const choice = events.flatMap(({ result }, index) => (result === "refused" ? [] : [index]));
+			return carriedOut(`calendar_${action}`, choice.length > 0, choice, outcome);
+		}
+		case "library.grant": {
+			const { allowed, refused, gone = [] } = outcome;
+			return isPaths(allowed) && isPaths(refused) && isPaths(gone)
+				? carriedOut("library_request", allowed.length > 0, allowed, outcome)
+				: undefined;
+		}
+		case "routines.decision": {
+			const { approved, title, missed } = outcome;
+			if (!known || typeof approved !== "boolean" || typeof title !== "string") {
+				return undefined;
+			}
+			if (missed !== undefined && missed !== "stale" && missed !== "gone") {
+				return undefined;
+			}
+			const tool = action === "delete" ? "schedule_delete" : "schedule_propose";
+			return carriedOut(tool, approved, undefined, { ...outcome, action });
+		}
+		default:
+			return undefined;
+	}
+}
+
+/** Whether `event` says what became of one event of a change to the calendar. */
+function isEvent(event: unknown): event is { title: string; result: string } {
+	const { title, result } = (event ?? {}) as { title?: unknown; result?: unknown };
+	return typeof title === "string" && ["done", "refused", "failed", "unknown"].includes(result as string);
+}
+
+const isPaths = (paths: unknown): paths is string[] =>
+	Array.isArray(paths) && paths.every((path) => typeof path === "string");
 
 type Mode = "never" | "ask" | "auto" | "always";
 type Modes = Record<string, Mode>;
@@ -423,6 +596,16 @@ async function storeWhole(
 		version,
 		JSON.stringify(content),
 		id,
+	);
+}
+
+/** Give message `id` its kind and what it keeps, and leave the rest of its row to the letter: the model read it. */
+async function storeAnswer(tx: SqliteExecutor, { id, kind, data }: Message & { id: number }): Promise<void> {
+	await tx.run(
+		data === undefined
+			? "UPDATE entries SET record = json_set(record, '$.kind', ?1) WHERE id = ?2"
+			: "UPDATE entries SET record = json_set(record, '$.kind', ?1, '$.data', json(?3)) WHERE id = ?2",
+		...(data === undefined ? [kind, id] : [kind, id, JSON.stringify(data)]),
 	);
 }
 

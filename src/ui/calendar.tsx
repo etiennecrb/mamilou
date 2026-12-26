@@ -4,7 +4,7 @@
 
 import type { ToolCall } from "@earendil-works/pi-ai";
 import {
-	type CalendarAnswerData,
+	type ChangeOutcome,
 	type EventView,
 	type Proposal,
 	proposedEvents,
@@ -21,7 +21,7 @@ type CalendarDraw = {
 	/** Where a decision goes, while the card takes one. */
 	post?: string;
 	/** What became of it, once decided. */
-	answer?: Pick<CalendarAnswerData, "events">;
+	answer?: ChangeOutcome;
 	/** Whether the conversation used web tools before the proposal: what it read there may be what asks. */
 	web: boolean;
 };
@@ -284,8 +284,8 @@ const DONE: Record<Proposal["action"], MessageKey> = {
  * The person's decision on a card, in their bubble: what is being written, was written, refused, refused by Google or
  * maybe not saved.
  */
-export function calendarLine(data: Pick<CalendarAnswerData, "action" | "events">, language: Language): string {
-	const titles = (result: CalendarAnswerData["events"][number]["result"]) =>
+export function calendarLine(data: ChangeOutcome, language: Language): string {
+	const titles = (result: ChangeOutcome["events"][number]["result"]) =>
 		data.events
 			.filter((event) => event.result === result)
 			.map((event) => event.title)

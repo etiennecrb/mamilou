@@ -478,17 +478,8 @@ export type LibraryOpenDetails = { files: GivenFile[] };
  */
 export type LibraryRequestDetails = { paths: string[]; gone?: string[] };
 
-/**
- * An answer to a request as the message it was before a request waited for it: its turn had ended, and the model read
- * the answer as text. Only transcripts from then have it.
- */
-export const GRANT = "library.grant";
-
 /** What an answer to a request came to, by path: what was allowed and refused, and what had left the library. */
 export type Granted = { allowed: string[]; refused: string[]; gone?: string[] };
-
-/** What a `library.grant` entry keeps: the call it answers, what it came to, and by whom (`by`, an address). */
-export type GrantData = Granted & { call: string; by?: string };
 
 /**
  * What became of a request whose card kept `details`, the person having left `choice` ticked. `undefined` for details

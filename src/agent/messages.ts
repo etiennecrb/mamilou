@@ -3,27 +3,22 @@
 // reaches no configuration.
 
 import type { EntryRecord } from "@earendil-works/pi-durable";
-import { APPROVAL } from "../extensions/approvals/cards.ts";
-import {
-	CALENDAR_ANSWER,
-	CALENDAR_PROPOSAL_TOOLS,
-	type CalendarAnswerData,
-} from "../extensions/calendar/calendar-model.ts";
+import { APPROVAL, type ApprovalData } from "../extensions/approvals/cards.ts";
+import { CALENDAR_PROPOSAL_TOOLS, type ChangeOutcome } from "../extensions/calendar/calendar-model.ts";
 import { SCREEN_MESSAGE, type ScreenMessageData } from "../extensions/cliquet-apps/apps-model.ts";
 import { type MessageKind, messageKinds, summaryOf } from "../extensions/conversations/message-kinds.ts";
 import { MESSAGE, type MessageData } from "../extensions/conversations/message-model.ts";
 import { callKinds } from "../extensions/conversations/steps.ts";
 import { SHOW_IMAGE_TOOL, SHOW_IMAGES_TOOL } from "../extensions/images/commons.ts";
-import { GRANT, LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
+import { type Granted, LIBRARY_REQUEST_TOOL } from "../extensions/library/library.ts";
 import { MAP_TOOL } from "../extensions/maps/map.ts";
 import { SHOW_NOTE_TOOL } from "../extensions/notes/excerpt.ts";
 import { ANSWER, type AnswerData, ASK_TOOL, answerLine } from "../extensions/questions/ask.ts";
 import {
-	ROUTINE_DECISION,
 	ROUTINE_MESSAGE,
 	ROUTINE_PROPOSAL_TOOLS,
-	type RoutineDecisionData,
 	type RoutineMessageData,
+	type RoutineOutcome,
 } from "../extensions/routines/routines.ts";
 import { ARTIFACT_TOOL } from "../extensions/sandbox/workspace.ts";
 
@@ -36,8 +31,27 @@ const olderAnswer = (kind: string): MessageKind => ({
 	runOf: undefined,
 });
 
-const routineTitle = (data: unknown) => (data as RoutineMessageData | RoutineDecisionData).title;
+const routineTitle = (data: unknown) => (data as RoutineMessageData).title;
 const screenText = (data: unknown) => (data as ScreenMessageData).text;
+
+/** The title of the routine a past answer decided on; `undefined` for one to another card. */
+function decidedRoutine(data: unknown): string | undefined {
+	const { tool, outcome } = data as ApprovalData;
+	return ROUTINE_PROPOSAL_TOOLS.has(tool) ? (outcome as RoutineOutcome | undefined)?.title : undefined;
+}
+
+/** What a past answer decided on, for a notice: the events of a change to the calendar, files, or a routine. */
+function decidedOn(data: unknown): string | undefined {
+	const { tool, outcome } = data as ApprovalData;
+	if (outcome !== undefined && CALENDAR_PROPOSAL_TOOLS.has(tool)) {
+		return (outcome as ChangeOutcome).events.map((event) => event.title).join(", ");
+	}
+	if (outcome !== undefined && tool === LIBRARY_REQUEST_TOOL) {
+		const { allowed, refused, gone = [] } = outcome as Granted;
+		return [...allowed, ...refused, ...gone].join(", ");
+	}
+	return decidedRoutine(data);
+}
 
 /** Every kind of message but the conversations' own: `test/messages.test.ts` finds one that is missing. */
 export const MESSAGE_KINDS: readonly MessageKind[] = [
@@ -50,14 +64,8 @@ export const MESSAGE_KINDS: readonly MessageKind[] = [
 	},
 	// It names the call that opened the screen, which it answers nothing of.
 	{ kind: SCREEN_MESSAGE, text: screenText, quote: screenText, answersCard: false, runOf: undefined },
-	olderAnswer(APPROVAL),
-	olderAnswer(GRANT),
+	{ ...olderAnswer(APPROVAL), text: decidedRoutine, quote: decidedOn },
 	{ ...olderAnswer(ANSWER), quote: (data) => (data as AnswerData).answers.map(answerLine).join(" · ") },
-	{
-		...olderAnswer(CALENDAR_ANSWER),
-		quote: (data) => (data as CalendarAnswerData).events.map((event) => event.title).join(", "),
-	},
-	{ ...olderAnswer(ROUTINE_DECISION), text: routineTitle, quote: routineTitle },
 ];
 
 /** What reads every message (`message-kinds.ts`). */

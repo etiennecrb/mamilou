@@ -4,10 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { APPROVAL } from "../src/extensions/approvals/cards.ts";
-import { CALENDAR_ANSWER } from "../src/extensions/calendar/calendar-model.ts";
 import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
-import { GRANT } from "../src/extensions/library/library.ts";
-import { ROUTINE_DECISION } from "../src/extensions/routines/routines.ts";
 import { t } from "../src/i18n.ts";
 import { AnswerMenu } from "../src/ui/answer-toolbar.tsx";
 import { Entries } from "../src/ui/chat.tsx";
@@ -96,22 +93,25 @@ test("what was sent without typing waits as the transcript will draw it, never a
 	const by = "marie@x";
 	const people = { names: { [by]: "Marie" } };
 	const authors = { viewer: "me@x", owner: "me@x", people } as never;
-	const event = { title: "Dentist", result: "done" };
+	const answer = "once";
+	const files = { allowed: ["library/lease.pdf"], refused: [] };
+	const change = { action: "create", events: [{ title: "Dentist", result: "done" }] };
+	const routine = { action: "create", approved: true, title: "Weather", routine: 1 };
 	const sent: { entry?: { kind: string; data: unknown }; shown: string }[] = [
 		{
-			entry: { kind: APPROVAL, data: { call: "held", tool: "note_edit", answer: "once", by } },
+			entry: { kind: APPROVAL, data: { call: "held", tool: "note_edit", answer, by } },
 			shown: "Allowed once: Updating notes",
 		},
 		{
-			entry: { kind: GRANT, data: { call: "asked", allowed: ["library/lease.pdf"], refused: [], by } },
+			entry: { kind: APPROVAL, data: { call: "asked", tool: "library_request", answer, outcome: files, by } },
 			shown: "Allowed: library/lease.pdf",
 		},
 		{
-			entry: { kind: CALENDAR_ANSWER, data: { call: "event", action: "create", events: [event], by } },
+			entry: { kind: APPROVAL, data: { call: "event", tool: "calendar_create", answer, outcome: change, by } },
 			shown: "Added to the calendar: Dentist",
 		},
 		{
-			entry: { kind: ROUTINE_DECISION, data: { call: "plan", approved: true, title: "Weather", routine: 1, by } },
+			entry: { kind: APPROVAL, data: { call: "plan", tool: "schedule_propose", answer, outcome: routine, by } },
 			shown: "Scheduled: Weather",
 		},
 		{

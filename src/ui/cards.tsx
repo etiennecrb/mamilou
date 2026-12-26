@@ -5,24 +5,19 @@
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
 import { type Card, cardOf } from "../agent/messages.ts";
-import { ANSWERED, type AnsweredData, type ApprovalDetails } from "../extensions/approvals/cards.ts";
 import {
-	CALENDAR_ANSWER,
-	type CalendarAnswerData,
-	outcomeOf,
-	pickedOf,
-	proposalOf,
-} from "../extensions/calendar/calendar-model.ts";
+	ANSWERED,
+	type AnsweredData,
+	APPROVAL,
+	type ApprovalData,
+	type ApprovalDetails,
+} from "../extensions/approvals/cards.ts";
+import { type ChangeOutcome, outcomeOf, pickedOf, proposalOf } from "../extensions/calendar/calendar-model.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import { type CallStates, firstMessage, isHeld, letRun, toolCalls } from "../extensions/conversations/steps.ts";
-import { GRANT, type GrantData, grantedOf, type LibraryRequestDetails } from "../extensions/library/library.ts";
+import { type Granted, grantedOf, type LibraryRequestDetails } from "../extensions/library/library.ts";
 import { ANSWER, type AnswerData, REPLIED } from "../extensions/questions/ask.ts";
-import {
-	ROUTINE_DECISION,
-	type RoutineDecisionData,
-	routineOutcomeOf,
-	routineProposalOf,
-} from "../extensions/routines/routines.ts";
+import { type RoutineOutcome, routineOutcomeOf, routineProposalOf } from "../extensions/routines/routines.ts";
 import { isMessageKey } from "../i18n.ts";
 import type { StepDraw } from "./activity.tsx";
 import { ApprovalCard } from "./approval.tsx";
@@ -42,13 +37,9 @@ export type Cards = {
 	open: ReadonlySet<string>;
 	/** Those asked after the conversation used a web tool: what it read there may be what asks. */
 	afterWeb: ReadonlySet<string>;
-	/** The person's answers to the calls that waited for one to go. */
-	allowed: ReadonlyMap<string, AnsweredData>;
-	/** Their answers to questions, to requests to read the library and to proposals, those from before they waited too. */
+	/** The person's answers to the calls that asked to go, and to their questions, those from before they waited too. */
+	allowed: ReadonlyMap<string, ToCard>;
 	answers: ReadonlyMap<string, AnswerData>;
-	grants: ReadonlyMap<string, GrantData>;
-	calendar: ReadonlyMap<string, CalendarAnswerData>;
-	routines: ReadonlyMap<string, RoutineDecisionData>;
 	/** The library's files, which the requests to read it name. */
 	files: GrantDraw["files"];
 	/** The zone a routine's times are in, and the time now, from which an open card counts its next runs. */
@@ -60,6 +51,9 @@ export type Cards = {
 	waiting?: ReadonlyMap<string, unknown>;
 };
 
+/** A person's answer to a card that is no question: its line, or from before it had one, their message (`outcome`). */
+export type ToCard = AnsweredData | ApprovalData;
+
 /** The cards of a transcript, from its entries and what the page knows beside them. */
 export function cardsOf(
 	entries: readonly EntryRecord[],
@@ -69,11 +63,11 @@ export function cardsOf(
 	return {
 		...page,
 		afterWeb: cardsAfterWeb(entries, calls),
-		allowed: byCall<AnsweredData>(entries, ANSWERED),
+		allowed: new Map<string, ToCard>([
+			...byCall<ApprovalData>(entries, APPROVAL),
+			...byCall<AnsweredData>(entries, ANSWERED),
+		]),
 		answers: new Map([...byCall<AnswerData>(entries, ANSWER), ...byCall<AnswerData>(entries, REPLIED)]),
-		grants: byCall<GrantData>(entries, GRANT),
-		calendar: byCall<CalendarAnswerData>(entries, CALENDAR_ANSWER),
-		routines: byCall<RoutineDecisionData>(entries, ROUTINE_DECISION),
 	};
 }
 
@@ -92,11 +86,27 @@ export function cardState(id: string, draw: Pick<StepDraw, "results"> & { cards?
 	return { details: result?.details ?? draw.cards?.waiting?.get(id), over: result !== undefined };
 }
 
+/** What the app did itself on an answer from before calls waited, which its message keeps: no call says it. */
+const doneOn = (answer: ToCard): unknown => ("outcome" in answer ? answer.outcome : undefined);
+
+/** What an answer to a change to the calendar came to; `undefined` for a card that shows none. */
+export const changedBy = (answer: ToCard, { details, over }: CardState): ChangeOutcome | undefined =>
+	(doneOn(answer) as ChangeOutcome | undefined) ?? outcomeOf(details, pickedOf(answer.choice), over);
+
+/** What an answer to a change to a routine came to; `undefined` for a card that shows none. */
+export const decidedBy = (answer: ToCard, { details, over }: CardState): RoutineOutcome | undefined =>
+	(doneOn(answer) as RoutineOutcome | undefined) ?? routineOutcomeOf(details, answer.answer !== "refuse", over);
+
+/** What an answer to a request to read the library came to; `undefined` for a card that asks for no file. */
+export const grantedBy = (answer: ToCard, { details }: CardState): Granted | undefined =>
+	(doneOn(answer) as Granted | undefined) ?? grantedOf(details, answer.choice);
+
 /** One card, or `null` for a proposal whose result is not in: it shows the change as the tool checked it. */
 export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards }): Child {
 	const { language, labels, cards } = draw;
-	const { details, over } = cardState(call.id, draw);
-	const allowed = cards?.allowed.get(call.id);
+	const state = cardState(call.id, draw);
+	const { details } = state;
+	const answered = cards?.allowed.get(call.id);
 	const web = cards?.afterWeb.has(call.id) ?? false;
 	// Where its answer goes, while it takes one.
 	const post = (path: string) => (cards?.open.has(call.id) === true ? `/c/${cards.conversation}/${path}` : undefined);
@@ -120,8 +130,7 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 		}
 		case "grant": {
 			const { paths } = (details ?? {}) as Partial<LibraryRequestDetails>;
-			const answer =
-				cards?.grants.get(call.id) ?? (allowed === undefined ? undefined : grantedOf(details, allowed.choice));
+			const answer = answered && grantedBy(answered, state);
 			return (
 				<GrantCard
 					call={call}
@@ -133,9 +142,7 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 		}
 		case "calendar": {
 			const proposal = proposalOf(details);
-			const answer =
-				cards?.calendar.get(call.id) ??
-				(allowed === undefined ? undefined : outcomeOf(details, pickedOf(allowed.choice), over));
+			const answer = answered && changedBy(answered, state);
 			return proposal === undefined ? null : (
 				<CalendarCard
 					call={call}
@@ -147,9 +154,7 @@ export function drawCard({ kind, call }: Card, draw: StepDraw & { cards?: Cards 
 		}
 		case "routine": {
 			const proposal = routineProposalOf(details);
-			const answer =
-				cards?.routines.get(call.id) ??
-				(allowed === undefined ? undefined : routineOutcomeOf(details, allowed.answer !== "refuse", over));
+			const answer = answered && decidedBy(answered, state);
 			return proposal === undefined || cards === undefined ? null : (
 				<RoutineCard
 					call={call}

@@ -287,7 +287,7 @@ export function routineDecisionLine(data: RoutineOutcome, language: Language): s
 	if (data.approved && data.missed !== undefined) {
 		return t(language, "routineMissed", { title: data.title });
 	}
-	const [done, refused] = DECISIONS[data.action ?? "create"];
+	const [done, refused] = DECISIONS[data.action];
 	return t(language, routineDecisionDone(data) ? done : refused, { title: data.title });
 }
 
