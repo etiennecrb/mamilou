@@ -9,7 +9,8 @@
 
 import { sign } from "node:crypto";
 
-type ServiceAccountKey = { clientEmail: string; privateKey: string };
+/** Who a service account is, and what it signs with. */
+export type ServiceAccountKey = { clientEmail: string; privateKey: string };
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 /** Events only: not the calendar's settings, its sharing or other calendars. */

@@ -4,6 +4,7 @@
 import { BlockList, isIP } from "node:net";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { serviceAccountKeyOf } from "./extensions/calendar/service-account.ts";
 import type { SpeechSetting, TranscriptionSetting } from "./shared/voice.ts";
 
 const env = process.env;
@@ -486,25 +487,6 @@ function calendarOf(
 		throw new Error("GOOGLE_CALENDAR_KEY must be a Google service account's JSON key, on one line");
 	}
 	return { calendarId, ...parsed };
-}
-
-/**
- * A Google service account's JSON key, as GOOGLE_CALENDAR_KEY holds it and as the owner types it in the catalog
- * (`catalog.ts`); `undefined` when `key` is not one.
- */
-export function serviceAccountKeyOf(key: string): { clientEmail: string; privateKey: string } | undefined {
-	let parsed: { client_email?: unknown; private_key?: unknown } | undefined;
-	try {
-		parsed = JSON.parse(key);
-	} catch {
-		parsed = undefined;
-	}
-	const clientEmail = parsed?.client_email;
-	const privateKey = parsed?.private_key;
-	if (typeof clientEmail !== "string" || typeof privateKey !== "string" || !privateKey.includes("PRIVATE KEY")) {
-		return undefined;
-	}
-	return { clientEmail, privateKey };
 }
 
 /**

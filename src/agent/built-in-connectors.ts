@@ -95,22 +95,20 @@ const LINES: readonly Line[] = [
 ];
 
 /**
- * The app's connectors as the connectors take them: with the deployment's `keys`, whether it has the family's calendar
- * (`calendar`), and whether a conversation was given the family apps' builder (`builderGiven`).
+ * The app's connectors as the connectors take them: with the deployment's `keys`, and whether a conversation was
+ * given the family apps' builder (`builderGiven`).
  */
 export function builtInConnectors({
 	keys,
-	calendar,
 	builderGiven,
 }: {
 	keys: ConnectorKeys;
-	calendar: boolean;
 	builderGiven: BuiltInConnector["brings"][number]["given"];
 }): BuiltInConnector[] {
 	return LINES.map(({ id, mcp, server, extensions, tools }) => ({
 		id,
 		mcp: mcp === undefined ? undefined : { ...mcp, key: keys[mcp.key] },
-		account: id === CALENDAR ? { deployed: calendar } : undefined,
+		account: id === CALENDAR,
 		server,
 		extensions,
 		brings: id === FAMILY_APPS ? [{ extension: APPS_BUILDER_EXTENSION, given: builderGiven }] : [],

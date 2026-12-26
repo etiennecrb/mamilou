@@ -15,7 +15,7 @@ import {
 import { arr, obj, opt, str } from "@earendil-works/pi-schema";
 import { upTo, visibleLine } from "../../shared/text.ts";
 import { localDay } from "../../shared/zone.ts";
-import { type AllowedChange, type CalendarNeeds, changeText, connected, writeProposal } from "./calendar-changes.ts";
+import { type AllowedChange, changeText, connected, writeProposal } from "./calendar-changes.ts";
 import {
 	addDays,
 	CalendarInputError,
@@ -35,7 +35,8 @@ import {
 	type Decided,
 	type EventView,
 } from "./calendar-model.ts";
-import type { GoogleEvent } from "./google-calendar.ts";
+import type { CalendarNeeds } from "./calendar-needs.ts";
+import type { CalendarClient, GoogleEvent } from "./google-calendar.ts";
 
 /** How many events one listing shows. */
 const LIST_MAX = 50;
@@ -120,8 +121,11 @@ function guide(timeZone: string): string {
 	].join("\n\n");
 }
 
-/** The calendar tools, and their rules. Installed only with a calendar to read (`config.googleCalendar`). */
-export function calendarExtension({ client, timeZone, allowed }: CalendarNeeds): Extension {
+/** What the tools work with: the family calendar as it is connected now, `undefined` once it no longer is. */
+type CalendarDeps = Pick<CalendarNeeds, "timeZone" | "allowed"> & { client: () => CalendarClient | undefined };
+
+/** The calendar tools, and their rules. Installed only with a calendar to read (`calendar-account.ts`). */
+export function calendarExtension({ client, timeZone, allowed }: CalendarDeps): Extension {
 	/**
 	 * Make the change of call `api` that the person allowed, telling what became of each event as it goes: a call cut
 	 * short keeps it. Never made twice: what is not told may be written, so an interrupted call does not run again.

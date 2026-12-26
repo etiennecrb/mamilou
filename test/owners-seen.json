@@ -14,7 +14,7 @@
         },
         {
           "connector": "calendar",
-          "available": false,
+          "available": true,
           "on": true
         },
         {
@@ -69,6 +69,10 @@
         {
           "connector": "maps",
           "on": false
+        },
+        {
+          "connector": "calendar",
+          "on": true
         },
         {
           "connector": "family-apps",
@@ -147,14 +151,15 @@
         ]
       },
       "conversations": {
-        "allowed": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
-        "branch": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
-        "version": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
-        "anew": ["maps on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
-        "sams": "Error: conversation 120 is not one alex@localhost reads",
-        "made": "Error: conversation 153 is not one alex@localhost reads",
-        "madeBranch": "Error: conversation 181 is not one alex@localhost reads",
-        "shared": ["maps off", "family-apps on", "familywords on"]
+        "allowed": ["maps on", "calendar on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "branch": ["maps on", "calendar on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "version": ["maps on", "calendar on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "anew": ["maps on", "calendar on", "family-apps on", "familywords on", "keywords on", "signedwords on"],
+        "sams": "Error: conversation 122 is not one alex@localhost reads",
+        "made": "Error: conversation 156 is not one alex@localhost reads",
+        "madeBranch": "Error: conversation 184 is not one alex@localhost reads",
+        "shared": ["maps off", "calendar on", "family-apps on", "familywords on"],
+        "left": ["maps off", "calendar on", "family-apps on", "familywords on"]
       },
       "page": {
         "sealing": true,
@@ -193,36 +198,6 @@
             "calendar": false,
             "tools": [
               {
-                "name": "mcp__maps__search_places",
-                "mode": "always",
-                "closed": false
-              },
-              {
-                "name": "mcp__maps__lookup_weather",
-                "mode": "always",
-                "closed": false
-              },
-              {
-                "name": "mcp__maps__compute_routes",
-                "mode": "always",
-                "closed": false
-              },
-              {
-                "name": "mcp__maps__search_along_route",
-                "mode": "always",
-                "closed": false
-              },
-              {
-                "name": "mcp__maps__resolve_names",
-                "mode": "always",
-                "closed": false
-              },
-              {
-                "name": "mcp__maps__resolve_maps_urls",
-                "mode": "always",
-                "closed": false
-              },
-              {
                 "name": "show_map",
                 "mode": "always",
                 "closed": false
@@ -231,11 +206,12 @@
           },
           {
             "connector": "calendar",
-            "available": false,
+            "available": true,
             "on": true,
             "keyed": true,
-            "key": "none",
+            "key": "typed",
             "calendar": true,
+            "calendarId": "family@example.com",
             "tools": [
               {
                 "name": "calendar_events",
@@ -359,7 +335,7 @@
             "on": true,
             "guidance": "The faux dictionary: use lookup_word for what a word means.",
             "by": "alex@localhost",
-            "at": 1797238800272,
+            "at": 1797238800259,
             "header": "x-api-key",
             "tools": [
               {
@@ -387,7 +363,7 @@
             "on": true,
             "guidance": "The faux dictionary: use lookup_word for what a word means.",
             "by": "alex@localhost",
-            "at": 1797238800432,
+            "at": 1797238800416,
             "personal": {
               "signIn": false,
               "key": {
@@ -422,7 +398,7 @@
             "on": true,
             "guidance": "The faux dictionary: use lookup_word for what a word means.",
             "by": "alex@localhost",
-            "at": 1797238800612,
+            "at": 1797238800583,
             "personal": {
               "signIn": true
             },
@@ -512,6 +488,46 @@
             "closed": false
           },
           {
+            "name": "save_image",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "read",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "write",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "edit",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "bash",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "create_artifact",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "library_open",
+            "mode": "always",
+            "closed": false
+          },
+          {
+            "name": "library_request",
+            "mode": "always",
+            "closed": true
+          },
+          {
             "name": "skill",
             "mode": "always",
             "closed": false
@@ -520,7 +536,7 @@
       },
       "reviews": [
         {
-          "id": "8e9d5355-d68b-42fe-93e0-54a897e224d7",
+          "id": "74038d88-886a-4f07-bcb8-8b97a804591f",
           "connector": "newwords",
           "label": "New words",
           "sentence": "New words, looked up and saved.",
@@ -585,10 +601,10 @@
           ],
           "guidance": "The faux dictionary: use lookup_word for what a word means.",
           "by": "alex@localhost",
-          "at": 1797238800920
+          "at": 1797402792339
         },
         {
-          "id": "dcd09af7-1fb1-4947-bc9d-711b833d49f2",
+          "id": "749ffaa8-e06c-418e-925a-d941fef7bdd7",
           "connector": "familywords",
           "again": true,
           "label": "Family words",
@@ -597,9 +613,9 @@
           "key": {
             "header": "x-api-key",
             "sealed": {
-              "iv": "ne40m2wJ5LtE4Mrd",
-              "tag": "0ENUulSIHyEn7yu9v0TQUQ==",
-              "data": "by/h98T9QWS0Chr1egLGtRfo"
+              "iv": "cj0kap3xm+c/KMKM",
+              "tag": "AQFq2ykhzzcWuZBr6CAa4w==",
+              "data": "BxmmH3Zr0jxTv9JBhZHhbWaU"
             }
           },
           "tools": [
@@ -667,7 +683,7 @@
             "guidance": false
           },
           "by": "alex@localhost",
-          "at": 1797238800923
+          "at": 1797402792341
         }
       ]
     },
@@ -685,7 +701,7 @@
         },
         {
           "connector": "calendar",
-          "available": false,
+          "available": true,
           "on": true
         },
         {
@@ -739,6 +755,10 @@
         {
           "connector": "maps",
           "on": false
+        },
+        {
+          "connector": "calendar",
+          "on": true
         },
         {
           "connector": "family-apps",
@@ -810,13 +830,14 @@
       },
       "conversations": {
         "allowed": "Error: conversation 1 is not one sam@localhost reads",
-        "branch": "Error: conversation 67 is not one sam@localhost reads",
-        "version": "Error: conversation 81 is not one sam@localhost reads",
-        "anew": "Error: conversation 101 is not one sam@localhost reads",
-        "sams": ["maps off", "family-apps on", "familywords on", "keywords on"],
-        "made": "Error: conversation 153 is not one sam@localhost reads",
-        "madeBranch": "Error: conversation 181 is not one sam@localhost reads",
-        "shared": ["maps off", "family-apps on", "familywords on"]
+        "branch": "Error: conversation 69 is not one sam@localhost reads",
+        "version": "Error: conversation 83 is not one sam@localhost reads",
+        "anew": "Error: conversation 103 is not one sam@localhost reads",
+        "sams": ["maps off", "calendar on", "family-apps on", "familywords on", "keywords on"],
+        "made": "Error: conversation 156 is not one sam@localhost reads",
+        "madeBranch": "Error: conversation 184 is not one sam@localhost reads",
+        "shared": ["maps off", "calendar on", "family-apps on", "familywords on"],
+        "left": ["maps off", "calendar on", "family-apps on", "familywords on"]
       },
       "reviews": [null, null]
     },
@@ -834,7 +855,7 @@
         },
         {
           "connector": "calendar",
-          "available": false,
+          "available": true,
           "on": true
         },
         {
@@ -887,6 +908,10 @@
         {
           "connector": "maps",
           "on": false
+        },
+        {
+          "connector": "calendar",
+          "on": true
         },
         {
           "connector": "family-apps",
@@ -947,13 +972,14 @@
       },
       "conversations": {
         "allowed": "Error: conversation 1 is not one noa@localhost reads",
-        "branch": "Error: conversation 67 is not one noa@localhost reads",
-        "version": "Error: conversation 81 is not one noa@localhost reads",
-        "anew": "Error: conversation 101 is not one noa@localhost reads",
-        "sams": "Error: conversation 120 is not one noa@localhost reads",
-        "made": ["maps off", "family-apps on", "familywords off"],
-        "madeBranch": ["maps off", "family-apps on", "familywords off"],
-        "shared": ["maps off", "family-apps on", "familywords on"]
+        "branch": "Error: conversation 69 is not one noa@localhost reads",
+        "version": "Error: conversation 83 is not one noa@localhost reads",
+        "anew": "Error: conversation 103 is not one noa@localhost reads",
+        "sams": "Error: conversation 122 is not one noa@localhost reads",
+        "made": ["maps off", "calendar on", "family-apps on", "familywords off"],
+        "madeBranch": ["maps off", "calendar on", "family-apps on", "familywords off"],
+        "shared": ["maps off", "calendar on", "family-apps on", "familywords on"],
+        "left": ["maps off", "calendar on", "family-apps on", "familywords on"]
       },
       "reviews": [null, null]
     }
@@ -1068,6 +1094,21 @@
       "tool_search": "No matching tools found.",
       "mcp__familywords__lookup_word": "asks",
       "mcp__familywords__save_word": "Faux save_word: {\"word\":\"cat\"}",
+      "mcp__familywords__send_postcard": "asks",
+      "mcp__keywords__lookup_word": "<harness>\n[error] Tool mcp__keywords__lookup_word is not available\n</harness>",
+      "mcp__keywords__save_word": "<harness>\n[error] Tool mcp__keywords__save_word is not available\n</harness>",
+      "mcp__keywords__send_postcard": "<harness>\n[error] Tool mcp__keywords__send_postcard is not available\n</harness>",
+      "mcp__signedwords__lookup_word": "<harness>\n[error] Tool mcp__signedwords__lookup_word is not available\n</harness>",
+      "mcp__signedwords__send_postcard": "<harness>\n[error] Tool mcp__signedwords__send_postcard is not available\n</harness>",
+      "note_edit": "asks",
+      "mcp__family_apps__execute": "asks",
+      "mcp__family_apps__build_app": "<harness>\n[error] Tool mcp__family_apps__build_app is not available\n</harness>",
+      "show_map": "<harness>\n[error] Tool show_map is not available\n</harness>"
+    },
+    "left": {
+      "tool_search": "No matching tools found.",
+      "mcp__familywords__lookup_word": "asks",
+      "mcp__familywords__save_word": "asks",
       "mcp__familywords__send_postcard": "asks",
       "mcp__keywords__lookup_word": "<harness>\n[error] Tool mcp__keywords__lookup_word is not available\n</harness>",
       "mcp__keywords__save_word": "<harness>\n[error] Tool mcp__keywords__save_word is not available\n</harness>",

@@ -16,7 +16,6 @@ import { plain } from "../../shared/stored.ts";
 import { catalogSeals, checkedKey, HEADER_VALUE, keyPurpose, personalKeyPurpose } from "./catalog-keys.ts";
 import { serverReader } from "./catalog-listing.ts";
 import {
-	CALENDAR_ID_MAX,
 	Catalog,
 	type CatalogEntry,
 	CatalogError,
@@ -28,32 +27,20 @@ import {
 } from "./catalog-model.ts";
 import { type CatalogReviewsDeps, catalogReviews } from "./catalog-reviews.ts";
 import { forgetSignIns, isPersonal, keepPersonalKey, takesKey } from "./connector-model.ts";
-import type { BuiltInConnector, ConnectorsNeeds } from "./connectors-needs.ts";
-
-/** What the catalog works with: what its reviews do, and what tells an account's key. */
-type CatalogDeps = CatalogReviewsDeps & Pick<ConnectorsNeeds, "isAccount">;
 
 /** The owner's catalog: what they add, review, change and remove. Only the owner reaches it (`agent.as`). */
-export function catalog(deps: CatalogDeps) {
+export function catalog(deps: CatalogReviewsDeps) {
 	const { harness, context, sealer } = deps;
 	const readServer = serverReader(deps.read);
 	const { sealing, sealedKey } = catalogSeals(sealer);
 
-	/** The key the owner typed for built-in connector `id`, checked and sealed, with the ID of what it opens. */
-	function builtInKey(
-		{ id, account }: BuiltInConnector,
-		typed: { value: string; calendarId?: string },
-	): { key: Sealed; calendarId?: string } {
-		const value = typed.value.trim();
-		const calendarId = typed.calendarId?.trim();
-		// An account's key is a JSON file, sent in no header, and goes with the ID of what it opens.
-		const usable = account === undefined ? HEADER_VALUE.test(value) : value !== "" && deps.isAccount(id, value);
-		const named =
-			calendarId === undefined ? account === undefined : calendarId !== "" && calendarId.length <= CALENDAR_ID_MAX;
-		if (!usable || value.length > KEY_MAX || !named) {
+	/** `typed`, the key the owner typed for built-in connector `id`'s server, checked and sealed. */
+	function builtInKey(id: string, typed: string): Sealed {
+		const value = typed.trim();
+		if (!HEADER_VALUE.test(value) || value.length > KEY_MAX) {
 			throw new CatalogError("badKey");
 		}
-		return { key: sealing().seal(value, keyPurpose(id)), ...(calendarId === undefined ? {} : { calendarId }) };
+		return sealing().seal(value, keyPurpose(id));
 	}
 
 	return {
@@ -158,32 +145,29 @@ export function catalog(deps: CatalogDeps) {
 		},
 
 		/**
-		 * Change built-in connector `id`: its default, or the key typed in place of the deployment's (`null` drops it, and
-		 * the deployment's is used again), with an account's the ID of what it opens (`calendarId`).
+		 * Inside `tx`, change built-in connector `id`: its default, or the key typed for its server in place of the
+		 * deployment's (`null` drops it, and the deployment's is used again).
 		 */
-		async builtIn(
-			id: string,
-			change: { on?: boolean; key?: { value: string; calendarId?: string } | null },
-		): Promise<void> {
+		async builtIn(tx: Tx, id: string, change: { on?: boolean; key?: string | null }): Promise<void> {
 			const connector = deps.builtIn.find((listed) => listed.id === id);
 			if (connector === undefined) {
 				throw new CatalogError("gone");
 			}
-			// The family's apps take no key: the deployment's Cliquet sets them up.
+			// One without a server the app calls with a key takes none.
 			if (change.key !== undefined && change.key !== null && !takesKey(connector)) {
 				throw new CatalogError("badKey");
 			}
-			const typed = change.key === undefined || change.key === null ? {} : builtInKey(connector, change.key);
-			await harness.commit(async (tx) => {
-				const doc = await tx.doc(Catalog);
-				const choice = plain(doc.builtIn[id] ?? {});
-				if (change.key !== undefined) {
-					// The key and the calendar it opens change together, and go together.
-					delete choice.key;
-					delete choice.calendarId;
-				}
-				doc.builtIn[id] = { ...choice, ...(change.on === undefined ? {} : { on: change.on }), ...typed };
-			}, context);
+			const key = change.key === undefined || change.key === null ? undefined : builtInKey(id, change.key);
+			const doc = await tx.doc(Catalog);
+			const choice = plain(doc.builtIn[id] ?? {});
+			if (change.key !== undefined) {
+				delete choice.key;
+			}
+			doc.builtIn[id] = {
+				...choice,
+				...(change.on === undefined ? {} : { on: change.on }),
+				...(key === undefined ? {} : { key }),
+			};
 		},
 	};
 }

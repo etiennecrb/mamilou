@@ -24,12 +24,14 @@ export function builtInServer(connector: Pick<Extended, "mcp" | "server">): stri
 	return connector.mcp?.server ?? connector.server;
 }
 
-/**
- * Whether built-in connector `connector` is set up with a key, which the owner may type: its MCP server's, or an
- * account's.
- */
+/** Whether built-in connector `connector` is set up with a key of its MCP server's, which the owner may type. */
 export function takesKey(connector: BuiltInConnector): boolean {
-	return connector.mcp !== undefined || connector.account !== undefined;
+	return connector.mcp !== undefined;
+}
+
+/** Whether the owner can set built-in connector `connector` up: with its server's key, or an account the app keeps. */
+export function ownerSetsUp(connector: BuiltInConnector): boolean {
+	return takesKey(connector) || connector.account;
 }
 
 /** The names of built-in connector `connector`'s extensions: its MCP server's, then the app's own that go with it. */

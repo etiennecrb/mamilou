@@ -6,7 +6,7 @@ import { plain } from "../../shared/stored.ts";
 import type { OwnersCatalog } from "./catalog.ts";
 import { CatalogError, type CatalogPage } from "./catalog-model.ts";
 import type { ConnectorHost } from "./connector-host.ts";
-import { builtInView, personalOf, takesKey } from "./connector-model.ts";
+import { builtInView, ownerSetsUp, personalOf, takesKey } from "./connector-model.ts";
 import type { Connectors } from "./connectors.ts";
 import type { ConnectorsNeeds } from "./connectors-needs.ts";
 import type { SignIns } from "./signin.ts";
@@ -29,22 +29,17 @@ export function connectorPages({ builtIn, catalog, connectors, signIns, host }: 
 		const available = (id: string) => settings.some((listed) => listed.connector.id === id && listed.available);
 		return {
 			sealing: catalog.sealing,
-			// One that takes no key is the deployment's to set up: until it is, there is nothing to show of it.
+			// One the owner can't set up is the deployment's to: until it is, there is nothing to show of it.
 			builtIn: builtIn
-				.filter((connector) => takesKey(connector) || available(connector.id))
-				.map((connector) => {
-					const calendarId = state.builtIn[connector.id]?.calendarId;
-					return {
-						connector: builtInView(connector),
-						available: available(connector.id),
-						on: state.builtIn[connector.id]?.on ?? true,
-						keyed: takesKey(connector),
-						key: host.keyOf(connector.id),
-						calendar: connector.account !== undefined,
-						...(calendarId === undefined ? {} : { calendarId }),
-						tools: tools.builtIn[connector.id] ?? [],
-					};
-				}),
+				.filter((connector) => ownerSetsUp(connector) || available(connector.id))
+				.map((connector) => ({
+					connector: builtInView(connector),
+					available: available(connector.id),
+					on: state.builtIn[connector.id]?.on ?? true,
+					keyed: takesKey(connector),
+					key: host.keyOf(connector.id),
+					tools: tools.builtIn[connector.id] ?? [],
+				})),
 			// Never a key or a client's secret: a key's header, and how each person connects one each person's.
 			added: Object.values(state.entries).map(({ key, tools: listed, signIn, personalKey, ...entry }) => ({
 				...plain(entry),

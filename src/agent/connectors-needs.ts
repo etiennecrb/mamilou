@@ -6,6 +6,7 @@ import type { Extension, Harness } from "@earendil-works/pi-durable";
 import type { McpFetch } from "@earendil-works/pi-mcp";
 import type { ownersModes } from "../extensions/approvals/modes.ts";
 import { turnedOff } from "../extensions/approvals/modes.ts";
+import type { FamilyCalendar } from "../extensions/calendar/calendar-account.ts";
 import { builderGiven } from "../extensions/cliquet-apps/apps-builder.ts";
 import { ACCESS_TOOLS } from "../extensions/cliquet-apps/apps-service.ts";
 import type { ConnectorsNeeds } from "../extensions/connectors/connectors-needs.ts";
@@ -14,20 +15,17 @@ import { audienceOf, Thread, threadOwner } from "../extensions/conversations/thr
 import { RUN_TOOLS } from "../extensions/routines/routines.ts";
 import { assistantName } from "../i18n.ts";
 import { publicFetch } from "../shared/address.ts";
-import { builtInConnectors, type ConnectorKeys } from "./built-in-connectors.ts";
+import { builtInConnectors, CALENDAR, type ConnectorKeys } from "./built-in-connectors.ts";
 import { reviewKeeper } from "./connector-modes.ts";
 import { fauxApps } from "./dev-apps.ts";
 import { DEV_KEY_ADDRESS, DEV_MCP_ADDRESS, DEV_SIGN_IN_ADDRESS, devKeyFetch, devMcpConnection } from "./dev-mcp.ts";
-import type { FamilyCalendar } from "./family-calendar.ts";
 import type { toolNamer } from "./tool-labels.ts";
 
 type ConnectorsNeedsDeps = Pick<ConnectorsNeeds, "head" | "tail" | "extras" | "approvals" | "personOf" | "tidy"> & {
 	context: Context;
 	/** The deployment's keys. */
 	keys: ConnectorKeys;
-	/** Whether the deployment has a family calendar of its own. */
-	calendarDeployed: boolean;
-	calendar: FamilyCalendar;
+	calendar: Pick<FamilyCalendar, "connect">;
 	modes: ReturnType<typeof ownersModes>;
 	naming: Pick<ReturnType<typeof toolNamer>, "labels" | "name">;
 	/** Whether the faux addresses reach the faux servers, as with the faux model. */
@@ -47,7 +45,6 @@ export function connectorsNeeds({
 	tidy,
 	context,
 	keys,
-	calendarDeployed,
 	calendar,
 	modes,
 	naming,
@@ -56,7 +53,7 @@ export function connectorsNeeds({
 	later,
 }: ConnectorsNeedsDeps): ConnectorsNeeds {
 	return {
-		builtIn: builtInConnectors({ keys, calendar: calendarDeployed, builderGiven }),
+		builtIn: builtInConnectors({ keys, builderGiven }),
 		head,
 		tail,
 		extras,
@@ -64,8 +61,10 @@ export function connectorsNeeds({
 		readModes: () => modes.read(later.harness(), context),
 		// The tools of a routine's run, which its conversation alone is offered.
 		modeless: RUN_TOOLS,
-		buildAccount: (_id, typed): Extension | undefined => calendar.build(typed),
-		isAccount: (_id, value) => calendar.isAccount(value),
+		accounts: async () => {
+			const built = await calendar.connect(later.harness(), context);
+			return new Map<string, Extension>(built === undefined ? [] : [[CALENDAR, built]]);
+		},
 		setLabel: (name, label) => {
 			if (label === undefined) {
 				delete naming.labels[name];

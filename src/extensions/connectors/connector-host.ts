@@ -49,7 +49,7 @@ type HostDeps = AccessDeps &
 		| "approvals"
 		| "readModes"
 		| "modeless"
-		| "buildAccount"
+		| "accounts"
 		| "setLabel"
 		| "nameTools"
 	> & { registry: Registry };
@@ -78,8 +78,8 @@ export function connectorHost(deps: HostDeps) {
 	const { registry } = deps;
 	const builtIn = new Map<string, Connected>();
 	const added = new Map<string, Connected>();
-	/** The extensions built from an account, by their connector's id. */
-	const accounts = new Map<string, Extension>();
+	/** The extensions the app builds from an account it keeps, by their connector's id, as installed. */
+	let accounts: ReadonlyMap<string, Extension> = new Map();
 	let state: CatalogState | undefined;
 	const { opened, opens, optionsOf, personalOptions, readOptions, connectedPersonOf } = connectorAccess({
 		...deps,
@@ -175,29 +175,19 @@ export function connectorHost(deps: HostDeps) {
 		}
 	}
 
-	/** Build built-in connector `connector` again when the account it is built from changed. */
-	function applyAccount({ id, account }: BuiltInConnector): void {
-		if (account === undefined) {
-			return;
+	/** Install `next`, what the app builds from its accounts now, in place of what is. */
+	function applyAccounts(next: ReadonlyMap<string, Extension>): void {
+		for (const [id, before] of accounts) {
+			if (next.get(id) !== before) {
+				registry.uninstall(before);
+			}
 		}
-		const typed = typedKey(id);
-		const opens = state?.builtIn[id]?.calendarId;
-		const built = deps.buildAccount(
-			id,
-			typed === undefined || opens === undefined ? undefined : { value: typed, opens },
-		);
-		const before = accounts.get(id);
-		if (built === before) {
-			return;
+		for (const [id, built] of next) {
+			if (accounts.get(id) !== built) {
+				registry.install(built);
+			}
 		}
-		if (before !== undefined) {
-			registry.uninstall(before);
-			accounts.delete(id);
-		}
-		if (built !== undefined) {
-			registry.install(built);
-			accounts.set(id, built);
-		}
+		accounts = next;
 	}
 
 	/** Servers built again, closing once the calls still on them have settled. */
@@ -305,12 +295,12 @@ export function connectorHost(deps: HostDeps) {
 		}
 	};
 
-	/** Bring what is installed in line with the catalog `next`. */
-	async function apply(next: CatalogState | undefined): Promise<void> {
+	/** Bring what is installed in line with the catalog `next`, and with what the app builds from its accounts, `built`. */
+	async function apply(next: CatalogState | undefined, built: ReadonlyMap<string, Extension>): Promise<void> {
 		state = next;
 		try {
 			await Promise.all(deps.builtIn.map(applyBuiltIn));
-			deps.builtIn.forEach(applyAccount);
+			applyAccounts(built);
 			await applyCatalog();
 		} finally {
 			// Whatever failed, the modes hold over what is installed: a call never goes unchecked.
@@ -346,8 +336,7 @@ export function connectorHost(deps: HostDeps) {
 			if (typed !== undefined && opens(typed, id)) {
 				return "typed";
 			}
-			const deployed = connector.mcp === undefined ? connector.account?.deployed : connector.mcp.key !== undefined;
-			return deployed === true ? "deployment" : "none";
+			return connector.mcp?.key === undefined ? "none" : "deployment";
 		},
 		/** The catalog as last applied, which the connectors read. */
 		state: () => state,
@@ -376,7 +365,7 @@ export function connectorHost(deps: HostDeps) {
 				.then(async () => {
 					const next = await harness.snapshot(Catalog, context);
 					await deps.readModes();
-					await apply(next);
+					await apply(next, await deps.accounts());
 				})
 				.catch((error) => {
 					console.error("applying the connectors' catalog failed", error);

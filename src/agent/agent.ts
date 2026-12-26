@@ -20,6 +20,7 @@ import { decisions } from "../extensions/approvals/decisions.ts";
 import { allowed } from "../extensions/approvals/gate.ts";
 import { screen } from "../extensions/approvals/guard.ts";
 import { approvalExtension, ownersModes, ownModes } from "../extensions/approvals/modes.ts";
+import { calendarAccount } from "../extensions/calendar/calendar-account.ts";
 import { calendarApprovals } from "../extensions/calendar/calendar-changes.ts";
 import { type FamilyApps, familyApps } from "../extensions/cliquet-apps/apps.ts";
 import { copyBuilder } from "../extensions/cliquet-apps/apps-builder.ts";
@@ -94,7 +95,6 @@ import { ownersCatalog, ownersPages, settable, startsOn } from "./connector-mode
 import { connectorsNeeds } from "./connectors-needs.ts";
 import { devSignInFetch } from "./dev-mcp.ts";
 import { appExtensions } from "./extensions.ts";
-import { familyCalendar } from "./family-calendar.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
 import { collectIntoProject, dropOtherProjects, libraryNeeds } from "./library-needs.ts";
@@ -286,7 +286,12 @@ export async function openAgent(
 		return "person" in audience ? audience.person : undefined;
 	}
 	// How the tools that change something ask the person first, by the tool's name: what each extension says of its own.
-	const calendar = familyCalendar({ deployed: config.googleCalendar, timeZone: config.timeZone, allowed });
+	const calendar = calendarAccount({
+		deployed: config.googleCalendar,
+		sealer: seal,
+		timeZone: config.timeZone,
+		allowed,
+	});
 	const rules: ApprovalsNeeds["rules"] = {
 		...calendarApprovals({ client: calendar.client, timeZone: config.timeZone }),
 		...libraryApprovals(forLibrary, () => harness),
@@ -328,7 +333,6 @@ export async function openAgent(
 			),
 		context,
 		keys: config,
-		calendarDeployed: config.googleCalendar !== undefined,
 		calendar,
 		modes,
 		naming,
@@ -576,6 +580,7 @@ export async function openAgent(
 			harness,
 			context,
 			catalog: owned,
+			calendar,
 			startOf,
 			alwaysAsks: (tool) => Object.hasOwn(rules, tool),
 			changed: () => host.refresh(harness, context),

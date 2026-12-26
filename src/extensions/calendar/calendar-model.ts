@@ -20,6 +20,11 @@ export const CALENDAR_PROPOSAL_TOOLS: ReadonlySet<string> = new Set([
  */
 export const CALENDAR_ANSWER = "calendar.decision";
 
+/** Longest key of the account the owner types: a service account's JSON file. */
+export const ACCOUNT_KEY_MAX = 8_000;
+/** Longest calendar ID. */
+export const CALENDAR_ID_MAX = 300;
+
 /** How many events one proposal adds at most. */
 export const CREATE_MAX = 10;
 

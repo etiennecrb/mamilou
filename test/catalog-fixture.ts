@@ -14,6 +14,7 @@ import {
 	setModes,
 	turnedOff,
 } from "../src/extensions/approvals/modes.ts";
+import { calendarAccount } from "../src/extensions/calendar/calendar-account.ts";
 import { builderGiven } from "../src/extensions/cliquet-apps/apps-builder.ts";
 import { ACCESS_TOOLS } from "../src/extensions/cliquet-apps/apps-service.ts";
 import { catalog } from "../src/extensions/connectors/catalog.ts";
@@ -41,7 +42,7 @@ export type StateWithModes = Omit<CatalogState, "entries" | "reviews"> & {
 };
 
 /** The app's own connectors, with no key of the deployment's. */
-export const BUILT_IN = builtInConnectors({ keys: {}, calendar: false, builderGiven });
+export const BUILT_IN = builtInConnectors({ keys: {}, builderGiven });
 const SERVERS = BUILT_IN.flatMap((connector) => builtInServer(connector) ?? []);
 /** The mode a tool starts in, as the app says it. */
 export const startOf = (name: string): Mode => startsOn(name, SERVERS);
@@ -65,8 +66,7 @@ export function connectorNeeds(
 		},
 		readModes: () => modes.read(harness(), context),
 		modeless: [],
-		buildAccount: () => undefined,
-		isAccount: () => true,
+		accounts: async () => new Map(),
 		setLabel: () => undefined,
 		nameTools: () => undefined,
 		clientName: () => "Mamilou",
@@ -105,10 +105,17 @@ type OwnedDeps = Omit<Parameters<typeof catalog>[0], keyof ConnectorsNeeds | "co
 export function ownedCatalog({ needs, changed, alwaysAsks = () => false, ...deps }: OwnedDeps) {
 	const { harness } = deps;
 	const owned = catalog({ ...needs, ...deps, context });
+	const calendar = calendarAccount({
+		deployed: undefined,
+		sealer: deps.sealer,
+		timeZone: "Europe/Paris",
+		allowed: async () => undefined,
+	});
 	const theirs = ownersCatalog({
 		harness,
 		context,
 		catalog: owned,
+		calendar,
 		startOf,
 		alwaysAsks,
 		changed,

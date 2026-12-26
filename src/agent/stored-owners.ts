@@ -1,6 +1,7 @@
 // What an older version of the app stored, brought up to date before anything else reads the database: what one
-// extension kept for another is its owner's now. The connectors kept the modes of every tool, the tools a person allowed
-// in a conversation, the family's apps' builder and Cliquet's tokens. It runs after the renaming (`stored-names.ts`).
+// extension kept for another is its owner's now, and what nothing reads any more is gone. The connectors kept the modes
+// of every tool, the tools a person allowed in a conversation, the family's apps' builder, Cliquet's tokens and the
+// calendar's account. It runs after the renaming (`stored-names.ts`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { SqliteExecutor } from "@earendil-works/chord/sqlite";
@@ -20,15 +21,24 @@ const MARK = { kind: "sandbox.ownership", version: 2 };
 /** A document as an older version stored it, of the kinds below, by its row. */
 type Older = { id: number; kind: string; conversation: number; version: number; value: unknown };
 
-/** What the conversion writes: new documents, and what the older ones hold now, under `kind`. */
-type Plan = { added: NewDocument[]; changed: { id: number; kind: string; version: number; content: unknown }[] };
+/**
+ * What the conversion writes: new documents, and what the older ones hold now, under `kind`. And the conversations where
+ * a change to the calendar was cut off (`cutOff`).
+ */
+type Plan = {
+	added: NewDocument[];
+	changed: { id: number; kind: string; version: number; content: unknown }[];
+	cutOff: number[];
+};
 
-/** The older documents that hold something of another extension's, with the versions of them this code reads. */
+/** The older documents that hold something of another extension's or of nobody's, with the versions this code reads. */
 const READ: Readonly<Record<string, readonly number[]>> = {
 	"connectors.catalog": [1, 2],
 	"connectors.choices": [1],
 	"connectors.credentials": [1],
 	"connectors.allowed": [1],
+	"questions.pending": [1],
+	"calendar.writes": [1],
 	[MARK.kind]: [1],
 };
 
@@ -36,6 +46,7 @@ const READ: Readonly<Record<string, readonly number[]>> = {
 const NEW = [
 	"approvals.modes",
 	"approvals.allowances",
+	"calendar.account",
 	"cliquet-apps.builder",
 	"cliquet-apps.tokens",
 	"connectors.switches",
@@ -62,7 +73,7 @@ export async function moveToOwners(path: string): Promise<void> {
 					`version ${SCHEMA_VERSION} only`,
 			);
 		}
-		const { added, changed } = planned(path, older);
+		const { added, changed, cutOff } = planned(path, older, await decidedCalls(db));
 		await db.transaction(async (tx) => {
 			const there = await tx.all<{ kind: string }>(
 				"SELECT DISTINCT kind FROM documents WHERE kind IN (SELECT value FROM json_each(?))",
@@ -80,7 +91,7 @@ export async function moveToOwners(path: string): Promise<void> {
 			for (const document of added) {
 				await addDocument(tx, document);
 			}
-			await dropRetired(tx);
+			await dropUnread(tx);
 			if (mark === undefined) {
 				await addDocument(tx, { ...MARK, scope: { kind: "session" }, content: { owner: "", forget: [] } });
 			} else {
@@ -89,6 +100,12 @@ export async function moveToOwners(path: string): Promise<void> {
 		});
 		if (added.length > 0) {
 			console.log(`gave each extension what another stored for it: ${added.length} new documents`);
+		}
+		for (const conversation of cutOff) {
+			console.error(
+				`a change to the calendar approved in conversation ${conversation} was cut off as the app stopped: it may be ` +
+					"saved or not, so look in the calendar",
+			);
 		}
 	} finally {
 		await storage.close(BACKGROUND_CONTEXT);
@@ -113,24 +130,45 @@ async function olderDocuments(db: SqliteExecutor, storage: SqliteStorage): Promi
 	return older;
 }
 
-/** Every change to make of `older`, or an error that says why nothing is changed. */
-function planned(path: string, older: readonly Older[]): Plan {
+/** The calls that proposed a change to the calendar and were told what became of it, each after its conversation. */
+async function decidedCalls(db: SqliteExecutor): Promise<ReadonlySet<string>> {
+	const rows = await db.all<{ decided: string }>(
+		"SELECT conversation_id || ' ' || (record->>'$.data.call') AS decided FROM entries WHERE record->>'$.kind' = 'calendar.decision'",
+	);
+	return new Set(rows.map(({ decided }) => decided));
+}
+
+/** Every change to make of `older`, or an error that says why nothing is changed. `decided` is `decidedCalls`. */
+function planned(path: string, older: readonly Older[], decided: ReadonlySet<string>): Plan {
 	for (const { kind, version } of older) {
 		if (READ[kind]?.includes(version) !== true) {
 			throw notRenamed(path, `${kind} is at version ${version}, which this version of the app can't read`);
 		}
 	}
-	const plan: Plan = { added: [], changed: [] };
+	const plan: Plan = { added: [], changed: [], cutOff: [] };
 	const only = (kind: string) => older.find((document) => document.kind === kind);
 	modesMoved(path, plan, only("connectors.catalog"), only("connectors.choices"));
 	tokensMoved(plan, only("connectors.credentials"));
 	for (const document of older.filter(({ kind }) => kind === "connectors.allowed")) {
 		conversationMoved(path, plan, document);
 	}
-	// What comes next goes here, in the same conversion, before a version of the app that has it is released: the family
-	// calendar's account, still in `connectors.catalog` (`calendar.account`); the past answers in the transcripts
-	// (`calendar.decision`, `library.grant` and `routines.decision`, which become `approvals.decision`); and what nothing
-	// reads any more (`calendar.writes`, and the older fields of `questions.pending`).
+	for (const { id, value } of older.filter(({ kind }) => kind === "questions.pending")) {
+		// The call that asked last, which nothing reads: a question now waits in its turn, in `calls`.
+		const { call, ...kept } = value as { call?: string };
+		if (call !== undefined) {
+			plan.changed.push({ id, kind: "questions.pending", version: 1, content: kept });
+		}
+	}
+	// `calendar.writes` goes whole (`dropUnread`): the calls whose change the app began to write. One that was told
+	// nothing since is a change the app stopped in the middle of, which its card can't tell any more.
+	for (const { conversation, value } of older.filter(({ kind }) => kind === "calendar.writes")) {
+		if ((value as { calls: string[] }).calls.some((call) => !decided.has(`${conversation} ${call}`))) {
+			plan.cutOff.push(conversation);
+		}
+	}
+	// What comes next goes here, in the same conversion, before a version of the app that has it is released: the past
+	// answers in the transcripts (`calendar.decision`, `library.grant` and `routines.decision`, which become
+	// `approvals.decision`).
 	return plan;
 }
 
@@ -141,8 +179,10 @@ type Modes = Record<string, Mode>;
 type StoredTool = { name: string; mode?: unknown };
 type StoredEntry = { id: string; tools: StoredTool[]; followed?: unknown; modesKept?: Record<string, unknown> };
 type StoredReview = { id: string; connector: string; tools: StoredTool[] };
+type StoredBuiltIn = { on?: boolean; key?: unknown; calendarId?: string };
 type StoredCatalog = {
 	entries: Record<string, StoredEntry>;
+	builtIn: Record<string, StoredBuiltIn>;
 	modes: Record<string, unknown>;
 	reviews: Record<string, StoredReview>;
 	/** In version 1 only: the entry marked as the family's apps service. */
@@ -193,6 +233,7 @@ function modesMoved(path: string, plan: Plan, catalog: Older | undefined, choice
 			version: 3,
 			content: {
 				...kept,
+				builtIn: accountMoved(plan, kept.builtIn),
 				entries: Object.fromEntries(Object.entries(kept.entries).map(([id, entry]) => [id, withoutModes(entry)])),
 				reviews: Object.fromEntries(Object.entries(kept.reviews).map(([id, review]) => [id, withoutModes(review)])),
 			},
@@ -213,6 +254,28 @@ function modesMoved(path: string, plan: Plan, catalog: Older | undefined, choice
 	if (catalog !== undefined || choices !== undefined) {
 		plan.added.push({ kind: "approvals.modes", version: 1, scope: { kind: "session" }, content: modes });
 	}
+}
+
+/**
+ * What the owner chose for the app's own connectors, `builtIn`, without the calendar's account, which goes to
+ * `calendar.account` with its key sealed as it is. A calendar's ID beside another connector's key was never read.
+ */
+function accountMoved(plan: Plan, builtIn: Readonly<Record<string, StoredBuiltIn>>): Record<string, StoredBuiltIn> {
+	const { key, calendarId } = builtIn.calendar ?? {};
+	if (key !== undefined || calendarId !== undefined) {
+		plan.added.push({
+			kind: "calendar.account",
+			version: 1,
+			scope: { kind: "session" },
+			content: { key, calendarId },
+		});
+	}
+	return Object.fromEntries(
+		Object.entries(builtIn).map(([id, { calendarId: _named, key: kept, ...choice }]) => [
+			id,
+			kept === undefined || id === "calendar" ? choice : { ...choice, key: kept },
+		]),
+	);
 }
 
 /** The start of the names of the family's apps' tools, and those that went without a card before the owner said so. */
@@ -363,16 +426,16 @@ async function storeWhole(
 	);
 }
 
-/** Delete what is left of the older documents no longer in use, which nothing can read any more. */
-async function dropRetired(tx: SqliteExecutor): Promise<void> {
+/** Delete what nothing can read any more: the calendar's writes, and the older documents no longer in use. */
+async function dropUnread(tx: SqliteExecutor): Promise<void> {
 	for (const statement of [
 		"DELETE FROM document_revisions WHERE document_id IN",
 		"DELETE FROM record_ids WHERE id IN",
 		"DELETE FROM documents WHERE id IN",
 	]) {
 		await tx.run(
-			`${statement} (SELECT id FROM documents WHERE retired_at IS NOT NULL
-				AND kind IN (SELECT value FROM json_each(?)))`,
+			`${statement} (SELECT id FROM documents WHERE kind = 'calendar.writes'
+				OR retired_at IS NOT NULL AND kind IN (SELECT value FROM json_each(?)))`,
 			JSON.stringify(Object.keys(READ).filter((kind) => kind !== MARK.kind)),
 		);
 	}
