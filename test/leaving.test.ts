@@ -36,6 +36,7 @@ const { ROUTINE_MESSAGE } = await import("../src/extensions/routines/routines.ts
 const { audienceOf, Thread, threadOwner, threadsOf } = await import("../src/extensions/conversations/threads.ts");
 const { ConversationSpend, UsageDay, UsageMonth } = await import("../src/extensions/usage/usage-model.ts");
 const { foldSpend, ledger } = await import("../src/extensions/usage/usage.ts");
+const { usageNeeds } = await import("../src/agent/usage-needs.ts");
 const { naming, storedRevisions } = await import("./revisions.ts");
 type Me = ReturnType<Awaited<ReturnType<typeof openAgent>>["as"]>;
 
@@ -53,14 +54,23 @@ async function bare(name: string) {
 	return { path, storage, harness };
 }
 
+/** What the app gives a ledger on `harness`, where nobody has a device. */
+const ledgerNeeds = (harness: Harness) =>
+	usageNeeds({
+		owner: OWNER,
+		timeZone: "Europe/Paris",
+		later: { harness: () => harness, notifications: () => assert.fail("nobody is notified") },
+	});
+
 test("a person who left keeps the name they gave on what they shared, without their picture, and is listed nowhere", async () => {
 	const { path, storage, harness } = await bare("people");
+	const needs = ledgerNeeds(harness);
 	const costs = ledger({
+		...needs,
 		harness,
 		storage,
 		context,
 		now: () => Date.parse("2029-03-06T09:00:00Z"),
-		timeZone: "Europe/Paris",
 		ownerOf: async () => OWNER,
 	});
 	const picture = "ab".repeat(32);
@@ -71,7 +81,7 @@ test("a person who left keeps the name they gave on what they shared, without th
 			doc.names = { [OWNER]: "Étienne", [MARIE]: "Mimi" };
 			doc.pictures = { [MARIE]: picture };
 		}, context);
-		assert.ok((await costs.people(await people(), [OWNER])).some((person) => person.email === MARIE));
+		assert.ok((await costs.people(await needs.people(), [OWNER])).some((person) => person.email === MARIE));
 
 		await harness.commit(async (tx) => {
 			await forgetProfile(tx, MARIE);
@@ -85,7 +95,7 @@ test("a person who left keeps the name they gave on what they shared, without th
 		assert.deepEqual(after.names, { [OWNER]: "Étienne" }, "she is not one of the people");
 		assert.deepEqual(after.left, { [MARIE]: "Mimi" }, "and only a name that was given is kept");
 		assert.deepEqual(
-			(await costs.people(after, [OWNER])).map((person) => person.email),
+			(await costs.people(await needs.people(), [OWNER])).map((person) => person.email),
 			[OWNER],
 			"the limits form lists her no more",
 		);
@@ -460,12 +470,13 @@ test("a leaver's private conversations are deleted for everyone, and those they 
 test("what a leaver spent stays in the family's months under no name, their cap goes, and the heir pays what they paid", async () => {
 	const { path, storage, harness } = await bare("usage");
 	let clock = Date.parse("2029-02-10T09:00:00Z");
+	const needs = ledgerNeeds(harness);
 	const costs = ledger({
+		...needs,
 		harness,
 		storage,
 		context,
 		now: () => clock,
-		timeZone: "Europe/Paris",
 		ownerOf: async () => LEA,
 	});
 	/** A request of `kind` that cost `cost` dollars, as a model answers one. */
@@ -480,7 +491,7 @@ test("what a leaver spent stays in the family's months under no name, their cap 
 		assert.ok(totals);
 		return totals;
 	};
-	const names = { names: { [OWNER]: "Étienne" } };
+	const names = { named: [OWNER], nameOf: (person: string) => nameOf({ names: { [OWNER]: "Étienne" } }, person) };
 	try {
 		// Last month and this one, with Marie's cap; and a conversation of Léa's, shared, whose latest run Marie's message
 		// started and paid, as the ledger saw it start and end.
