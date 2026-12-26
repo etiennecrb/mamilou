@@ -14,6 +14,7 @@ import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-wor
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { FileError } from "@earendil-works/pi-durable/env";
 import { context as agentContext, openAgent } from "../src/agent/agent.ts";
+import { workspaceNeeds } from "../src/agent/workspace-files.ts";
 import { artifactPath, handOvers, inWorkspace } from "../src/extensions/conversations/artifacts.ts";
 import {
 	ARTIFACT_TOOL,
@@ -305,7 +306,9 @@ test("attachments are copied into the workspace before a coding tool runs, never
 		},
 	} as unknown as ToolRegistration;
 
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "read",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	const wrapped = wrap.wrap(read);
 	await wrapped.execute({}, toolApi(env, doc), context);
@@ -314,7 +317,7 @@ test("attachments are copied into the workspace before a coding tool runs, never
 	// The assistant edits it; neither this process nor the next one copies it again.
 	workspace.set("attachments/facture.txt", bytes("edited"));
 	await wrapped.execute({}, toolApi(env, doc), context);
-	const restarted = workspaceExtension(store).wraps?.find(
+	const restarted = workspaceExtension(workspaceNeeds(store)).wraps?.find(
 		(candidate) => "tool" in candidate && candidate.tool === "read",
 	);
 	assert.ok(restarted !== undefined && "tool" in restarted);
@@ -339,7 +342,9 @@ test("a file the person deleted leaves the workspace once, before the next comma
 	]);
 	const env = memoryEnv(workspace);
 	const read = { name: "read", execute: async () => ({}) } as unknown as ToolRegistration;
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "read",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	await wrap.wrap(read).execute({}, toolApi(env, doc), context);
 	assert.deepEqual([...workspace.keys()], [], "the attachment and the file Mamilou handed over are gone");
@@ -350,7 +355,7 @@ test("a file the person deleted leaves the workspace once, before the next comma
 	);
 	// A new upload of that name lands there again, and stays, after a restart too.
 	doc.files.push({ sha: later.sha, name: "facture.txt", size: later.size, type: "text/plain", origin: "upload" });
-	const restarted = workspaceExtension(store).wraps?.find(
+	const restarted = workspaceExtension(workspaceNeeds(store)).wraps?.find(
 		(candidate) => "tool" in candidate && candidate.tool === "read",
 	);
 	assert.ok(restarted !== undefined && "tool" in restarted);
@@ -380,7 +385,9 @@ test("a file in a folder the conversation made read-only still leaves its worksp
 		return { ok: true as const, value: { exitCode: 0 } };
 	};
 	const read = { name: "read", execute: async () => ({}) } as unknown as ToolRegistration;
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "read",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	await wrap.wrap(read).execute({}, toolApi(env, doc), context);
 	assert.deepEqual([...workspace.keys()], [], "the project's file is gone");
@@ -481,7 +488,9 @@ test("a path is in a conversation's workspace when it is under its directory, ho
 /** The workspace extension's `read`, wrapped around a tool that does nothing, as a conversation's coding tool runs. */
 function wrappedRead(store: ReturnType<typeof tempStore>) {
 	const read = { name: "read", execute: async () => ({}) } as unknown as ToolRegistration;
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "read",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	return wrap.wrap(read);
 }
@@ -1006,7 +1015,9 @@ test("an asset gets a name of its own in assets/, apart from the uploads, and is
 	assert.equal(doc.files.length, 3);
 
 	const read = { name: "read", execute: async () => ({}) } as unknown as ToolRegistration;
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "read",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	await wrap.wrap(read).execute({}, api, context);
 	assert.deepEqual([...workspace.keys()].sort(), ["assets/chien (2).png", "assets/chien.png", "attachments/chien.png"]);
@@ -1032,7 +1043,7 @@ test("read gets an image as the copy Pillow makes in the workspace, and any othe
 		},
 	} as unknown as ToolRegistration;
 	const readWith = (env: ReturnType<typeof memoryEnv>, path: string, call = context) => {
-		const wrap = workspaceExtension(tempStore()).wraps?.find(
+		const wrap = workspaceExtension(workspaceNeeds(tempStore())).wraps?.find(
 			(candidate) => "tool" in candidate && candidate.tool === "read",
 		);
 		assert.ok(wrap !== undefined && "tool" in wrap);
@@ -1093,7 +1104,9 @@ test("read finds an image by its very name, and under the spellings Pi Durable's
 		name: "read",
 		execute: async (args: { path: string }) => ({ output: [{ type: "text", text: args.path }] }),
 	} as unknown as ToolRegistration;
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "read");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "read",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	const wrapped = wrap.wrap(read);
 	// A screenshot from a Mac, whose apostrophe is a curly one, or which has a narrow space before PM.
@@ -1116,7 +1129,7 @@ test("create_artifact keeps a snapshot of a workspace file and lists it once, as
 	const workspace = new Map([["out/budget.csv", bytes("month,total\njan,42\n")]]);
 	const env = memoryEnv(workspace);
 	const doc = { files: [] as StoredFile[] };
-	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
+	const tool = workspaceExtension(workspaceNeeds(store)).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
 	assert.ok(tool !== undefined);
 
 	const result = await tool.execute({ path: "out/budget.csv", name: "Budget 2026.csv" }, toolApi(env, doc), context);
@@ -1145,7 +1158,7 @@ test("create_artifact as a conversation's first call finds an attachment, put in
 	};
 	const doc = { files: [upload] as StoredFile[] };
 	const workspace = new Map<string, Uint8Array>();
-	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
+	const tool = workspaceExtension(workspaceNeeds(store)).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
 	assert.ok(tool !== undefined);
 
 	// No coding tool ran before it: the attachment is in the workspace only if this call puts it there.
@@ -1162,7 +1175,7 @@ test("create_artifact as a fork's first call finds a file put back, to hand it o
 		files: [slides],
 		restore: [{ sha: slides.sha, name: "slides.md", path: "out/slides.md" }],
 	};
-	const tool = workspaceExtension(store).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
+	const tool = workspaceExtension(workspaceNeeds(store)).tools?.find((candidate) => candidate.name === ARTIFACT_TOOL);
 	assert.ok(tool !== undefined);
 	const result = await tool.execute({ path: "out/slides.md" }, toolApi(memoryEnv(new Map()), doc), context);
 	assert.deepEqual((result.details as { artifact: unknown }).artifact, slides);

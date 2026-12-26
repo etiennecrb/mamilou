@@ -28,6 +28,7 @@ import { createBashTool } from "@earendil-works/pi-durable/tools";
 import { packagedDaemon } from "@earendil-works/pi-env";
 import { APIError, ExecError, type Sprite } from "@fly/sprites";
 import { buildModels } from "../src/agent/build-models.ts";
+import { workspaceNeeds } from "../src/agent/workspace-files.ts";
 import { FAUX_MODELS } from "../src/config.ts";
 import type { HandedOver, StoredFile } from "../src/extensions/conversations/files.ts";
 import {
@@ -289,7 +290,9 @@ const silentDaemon: Program = (_container, io) => {
 
 /** `bash` as a conversation has it, its files put in place before a command (`workspace.ts`). */
 function inWorkspace(store: FileStore, bash: ToolRegistration): ToolRegistration {
-	const wrap = workspaceExtension(store).wraps?.find((candidate) => "tool" in candidate && candidate.tool === "bash");
+	const wrap = workspaceExtension(workspaceNeeds(store)).wraps?.find(
+		(candidate) => "tool" in candidate && candidate.tool === "bash",
+	);
 	assert.ok(wrap !== undefined && "tool" in wrap);
 	return wrap.wrap(bash);
 }
