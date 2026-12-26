@@ -14,6 +14,7 @@ import { type ExecutionEnv, err, FileError, ok, type Result } from "@earendil-wo
 import { RemoteError } from "@earendil-works/pi-env";
 import { DaemonConnection, type DaemonProcess } from "@flydotio/pi-durable-sprites";
 import { runPython } from "../../shared/python.ts";
+import { tarPath } from "../../shared/tar-path.ts";
 
 /** Where the setup puts the skills (`skills.ts`): root-owned, readable by every conversation. */
 export const SANDBOX_SKILLS_DIR = "/opt/mamilou/skills";
@@ -328,29 +329,6 @@ export function skillsArchive(files: readonly SandboxFile[]): { archive: Buffer;
 const BLOCK = 512;
 /** Every entry's time, so the same files always make the same archive, and the same version. */
 const ARCHIVE_TIME = 1_767_225_600;
-
-/**
- * A path as a ustar header holds it: whole in the name field up to 100 bytes, else split at a slash into a prefix of
- * up to 155 bytes and a name of up to 100. `undefined` when it does not fit either way.
- */
-function tarPath(path: string): { prefix: string; name: string } | undefined {
-	if (Buffer.byteLength(path) <= 100) {
-		return { prefix: "", name: path };
-	}
-	const cut = [...path.matchAll(/\//g)]
-		.map((match) => match.index)
-		.find((at) => Buffer.byteLength(path.slice(0, at)) <= 155 && Buffer.byteLength(path.slice(at + 1)) <= 100);
-	return cut === undefined ? undefined : { prefix: path.slice(0, cut), name: path.slice(cut + 1) };
-}
-
-/** Whether a file at this path, and each folder above it, fits in the skills archive. */
-export function fitsArchive(path: string): boolean {
-	const segments = path.split("/");
-	return segments.every(
-		(_, depth) =>
-			tarPath(depth === segments.length - 1 ? path : `${segments.slice(0, depth + 1).join("/")}/`) !== undefined,
-	);
-}
 
 /** A ustar header. */
 function tarHeader(path: string, size: number, mode: number, type: "0" | "5"): Buffer {

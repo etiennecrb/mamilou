@@ -32,7 +32,6 @@ import { FAUX_MODELS } from "../src/config.ts";
 import type { HandedOver, StoredFile } from "../src/extensions/conversations/files.ts";
 import {
 	conversationDir,
-	fitsArchive,
 	type Sandbox,
 	type SandboxOptions,
 	sandboxForgotten,
@@ -58,6 +57,7 @@ import {
 } from "../src/extensions/sandbox/sandbox-sprite.ts";
 import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { type FileStore, openFileStore } from "../src/shared/file-store.ts";
+import { fitsArchive } from "../src/shared/tar-path.ts";
 import { type FakeContainer, failingDaemon, fakeDocker, type Program, realDaemon, setupSteps } from "./fake-docker.ts";
 
 const context = BACKGROUND_CONTEXT;

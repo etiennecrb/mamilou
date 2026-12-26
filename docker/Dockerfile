@@ -55,7 +55,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
-# The skills are read from here at startup (src/extensions/skills/skills.ts), as they are in the repository.
+# The skills are read from here at startup (src/agent/skills-dir.ts), as they are in the repository.
 COPY skills ./skills
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod 0755 /usr/local/bin/entrypoint.sh

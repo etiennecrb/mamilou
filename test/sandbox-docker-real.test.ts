@@ -15,10 +15,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { ConversationId, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { SKILLS_DIR } from "../src/agent/skills-dir.ts";
 import { readImageCopy } from "../src/extensions/sandbox/image-copy.ts";
 import type { Sandbox } from "../src/extensions/sandbox/sandbox.ts";
 import { openDockerSandbox } from "../src/extensions/sandbox/sandbox-docker.ts";
-import { loadSkills, SKILLS_DIR, sandboxFiles } from "../src/extensions/skills/skills.ts";
+import { loadSkills, sandboxFiles } from "../src/extensions/skills/skills.ts";
 
 const socket = process.env.DOCKER_SOCKET || "/var/run/docker.sock";
 const image = process.env.SANDBOX_IMAGE || "mamilou-sandbox:latest";

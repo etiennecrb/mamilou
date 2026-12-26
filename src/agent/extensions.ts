@@ -6,7 +6,7 @@ import { type ConversationId, createRegistry, type Extension } from "@earendil-w
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
 import { appsExtension } from "../extensions/cliquet-apps/apps-prompt.ts";
-import { FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
+import { APPS_EXTENSION, FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { conversationSearchExtension } from "../extensions/conversations/conversation-search.ts";
 import { ASSETS_DIR, keepAsset } from "../extensions/conversations/files.ts";
 import { audienceOf, threadOwner, threadState } from "../extensions/conversations/threads.ts";
@@ -19,9 +19,11 @@ import { peopleExtension } from "../extensions/people/people-prompt.ts";
 import { planExtension } from "../extensions/plan/plan.ts";
 import { questionsExtension } from "../extensions/questions/ask.ts";
 import { routinesExtension } from "../extensions/routines/routine-tools.ts";
+import { SANDBOX_SKILLS_DIR } from "../extensions/sandbox/sandbox.ts";
 import { workspaceExtension } from "../extensions/sandbox/workspace.ts";
-import { type Skill, type SkillBrings, skillsExtension } from "../extensions/skills/skills.ts";
+import { type Skill, type SkillsNeeds, skillsExtension } from "../extensions/skills/skills.ts";
 import { limitsExtension } from "../extensions/usage/caps.ts";
+import { withAssistant } from "../i18n.ts";
 import type { FileStore } from "../shared/file-store.ts";
 import { assistantExtension } from "./tools.ts";
 
@@ -47,7 +49,7 @@ type AppExtensionsDeps = {
 		/** Whether a conversation waits on the person's answer to a card (`answer-watch.ts`). */
 		waitsOnAnswer(conversation: ConversationId): Promise<boolean>;
 		/** What loading a skill brings to its conversation (`apps-making.ts`). */
-		brings: SkillBrings;
+		brings: SkillsNeeds["brings"];
 		/** What the search of past conversations reads. */
 		search: Parameters<typeof conversationSearchExtension>[0];
 	};
@@ -127,7 +129,17 @@ export function appExtensions(deps: AppExtensionsDeps) {
 		tail.push(library);
 	}
 	if (skills.length > 0) {
-		tail.push(install(skillsExtension(skills, { computer, brings: later.brings })));
+		tail.push(
+			install(
+				skillsExtension(skills, {
+					computer,
+					directory: SANDBOX_SKILLS_DIR,
+					hasApps: (agent) => agent.extensions.some((extension) => extension.name === APPS_EXTENSION),
+					withAssistant,
+					brings: later.brings,
+				}),
+			),
+		);
 	}
 	return { registry, head, tail, extras, library };
 }

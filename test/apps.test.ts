@@ -11,6 +11,7 @@ import { obj, str } from "@earendil-works/pi-schema";
 import { context, openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
 import { DEV_APPS_ENDPOINT, fauxApps } from "../src/agent/dev-apps.ts";
+import { SKILLS_DIR } from "../src/agent/skills-dir.ts";
 import { assistantExtension } from "../src/agent/tools.ts";
 import { allow, approvalExtension, modeIn } from "../src/extensions/approvals/modes.ts";
 import { appCallLabel, appName } from "../src/extensions/cliquet-apps/apps-model.ts";
@@ -27,7 +28,7 @@ import type { CatalogState } from "../src/extensions/connectors/catalog-model.ts
 import { Allowed } from "../src/extensions/connectors/connector-model.ts";
 import { connectors } from "../src/extensions/connectors/connectors.ts";
 import { viewState } from "../src/extensions/conversations/transcript.ts";
-import { loadSkills, SKILLS_DIR } from "../src/extensions/skills/skills.ts";
+import { loadSkills } from "../src/extensions/skills/skills.ts";
 import { createApp } from "../src/server/app.tsx";
 import { storedMcpServer } from "../src/shared/mcp.ts";
 import { approvalLine } from "../src/ui/approval.tsx";

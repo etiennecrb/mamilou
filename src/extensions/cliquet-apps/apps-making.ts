@@ -2,6 +2,7 @@
 // be made there now.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import { APPS_SERVICE } from "../../i18n.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import { modeIn } from "../approvals/modes.ts";
@@ -10,7 +11,6 @@ import { Allowed } from "../connectors/connector-model.ts";
 import type { Connectors } from "../connectors/connectors.ts";
 import type { Conversations } from "../conversations/conversations.ts";
 import { threadOwner } from "../conversations/threads.ts";
-import type { SkillBrings } from "../skills/skills.ts";
 import { type AppsCallers, MAY_NOT_BUILD } from "./apps-callers.ts";
 import { CREATING_APPS_SKILL } from "./apps-model.ts";
 import { APP_BUILD_TOOL, APPS_BUILDER_EXTENSION, FAMILY_APPS } from "./apps-service.ts";
@@ -28,12 +28,15 @@ type MakingAppsDeps = {
 	mayBuild: AppsCallers["mayBuild"];
 };
 
+/** What loading a skill brings into the conversation it is loaded in, as a line the model reads; `undefined` is nothing. */
+type Brings = (skill: { name: string }, api: ToolExecutionApi) => Promise<string | undefined>;
+
 /**
  * What loading a skill brings into its conversation: the one about making apps brings the family's builder's tools
  * there, from the model's next request, while the family's apps service is on in it; in a routine's run, with nobody
  * watching, it brings nothing, and the model only proposes the app.
  */
-export function makingApps({ conversations, host, select, mayBuild }: MakingAppsDeps): SkillBrings {
+export function makingApps({ conversations, host, select, mayBuild }: MakingAppsDeps): Brings {
 	return async (skill, api) => {
 		if (skill.name !== CREATING_APPS_SKILL) {
 			return undefined;

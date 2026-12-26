@@ -6,15 +6,14 @@
 // every skill's name and description, the same text at every request so the prompt cache holds; the `skill` tool
 // returns a skill's instructions, or one of its files, from what the loader kept, never from the disk, so it cannot
 // be steered into reading anything else. With a sandbox the setup also copies every skill there, read-only, so the
-// model runs their scripts with `bash` (`sandbox.ts`). Without one, a skill that needs the computer is left out: one
+// model runs their scripts with `bash`. Without one, a skill that needs the computer is left out: one
 // with `scripts/`, or one whose frontmatter says so, as `metadata: { mamilou-needs: computer }` (the spec's place for
 // a client's own keys), for instructions that only run commands. A skill that says `mamilou-needs: apps` is listed only
-// in a conversation that has the family's apps (`apps.ts`), and loading it may bring tools into the conversation, as
+// in a conversation that has the family's apps (`hasApps`), and loading it may bring tools into the conversation, as
 // making an app brings the builder's (`brings`).
 
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	defineExtension,
 	defineTool,
@@ -25,12 +24,27 @@ import {
 } from "@earendil-works/pi-durable";
 import { obj, opt, str } from "@earendil-works/pi-schema";
 import { parse } from "yaml";
-import { withAssistant } from "../../i18n.ts";
-import { APPS_EXTENSION } from "../cliquet-apps/apps-service.ts";
-import { fitsArchive, SANDBOX_SKILLS_DIR, type SandboxFile } from "../sandbox/sandbox.ts";
+import { fitsArchive } from "../../shared/tar-path.ts";
 
-/** The app's skills, found from this module (in `src/` or `dist/`), not from the current directory. */
-export const SKILLS_DIR = fileURLToPath(new URL("../../../skills", import.meta.url));
+/** What the skills need of the app. */
+export type SkillsNeeds = {
+	/** Whether the assistant has a computer, with the skills' files on it: what the model reads says where they are. */
+	computer: boolean;
+	/** The folder of that computer the skills' files are in (`sandboxFiles`), each skill's in one of its name. */
+	directory: string;
+	/** Whether an agent has the family's apps, which a skill about them needs. The answer changes with the agent alone. */
+	hasApps: (agent: Pick<PromptInput["agent"], "extensions">) => boolean;
+	/** A text of a skill with the assistant's name in the place it leaves for it. */
+	withAssistant: (text: string) => string;
+	/**
+	 * What loading a skill brings into conversation `api.conversationId`, as a line the model reads after its
+	 * instructions, or `undefined` when it brings nothing. Loading it again brings nothing twice.
+	 */
+	brings: (skill: Pick<Skill, "name">, api: ToolExecutionApi) => Promise<string | undefined>;
+};
+
+/** A file as the setup copies it to the sandbox, by its path in the skills' folder there (`pdf/scripts/fill.py`). */
+type CopiedFile = { path: string; bytes: Uint8Array; executable: boolean };
 
 /** The tool that loads a skill. */
 export const SKILL_TOOL = "skill";
@@ -246,15 +260,18 @@ export function offeredSkills(skills: readonly Skill[], computer: boolean): Skil
 }
 
 /** What the setup copies to the sandbox: every skill's files, under its name. */
-export function sandboxFiles(skills: readonly Skill[]): SandboxFile[] {
+export function sandboxFiles(skills: readonly Skill[]): CopiedFile[] {
 	return skills.flatMap((skill) =>
 		skill.files.map((file) => ({ path: `${skill.name}/${file.path}`, bytes: file.bytes, executable: file.executable })),
 	);
 }
 
-/** The file a `path` argument names: as written, without a leading `./` or the skill's own folder, in any case. */
-function findFile(skill: Skill, path: string): SkillFile | undefined {
-	const place = `${SANDBOX_SKILLS_DIR}/${skill.name}/`;
+/**
+ * The file a `path` argument names: as written, without a leading `./` or the skill's own folder in `directory`, in any
+ * case.
+ */
+function findFile(skill: Skill, path: string, directory: string): SkillFile | undefined {
+	const place = `${directory}/${skill.name}/`;
 	let wanted = path.trim().replace(/^(?:\.\/)+/, "");
 	if (wanted.startsWith(place)) {
 		wanted = wanted.slice(place.length);
@@ -268,43 +285,28 @@ function findFile(skill: Skill, path: string): SkillFile | undefined {
 }
 
 /** How the section introduces the skills; the list follows. */
-function guide(computer: boolean): string {
+function guide({ computer, directory }: Pick<SkillsNeeds, "computer" | "directory">): string {
 	return [
 		`Skills hold instructions for particular kinds of tasks. When a task matches one of the descriptions below, call ${SKILL_TOOL} with its name before you start, and follow what it returns; a skill you loaded earlier in this conversation is still in it. Skip skills that do not fit the task.`,
 		...(computer
 			? [
-					`Each skill's files are also on your computer, read-only, in ${SANDBOX_SKILLS_DIR}/<name>/: run its scripts from there by their full path, and write your own files in your directory.`,
+					`Each skill's files are also on your computer, read-only, in ${directory}/<name>/: run its scripts from there by their full path, and write your own files in your directory.`,
 				]
 			: []),
 	].join(" ");
 }
 
 /**
- * What loading a skill brings into conversation `api.conversationId`, as a line the model reads after its instructions.
- */
-export type SkillBrings = (skill: Skill, api: ToolExecutionApi) => Promise<string | undefined>;
-
-/** Whether an agent has the family's apps, which a skill about them needs. */
-const hasApps = (agent: Pick<PromptInput["agent"], "extensions">) =>
-	agent.extensions.some((extension) => extension.name === APPS_EXTENSION);
-
-/**
  * The `skills` section and the `skill` tool, for the skills a conversation is offered (`offeredSkills()`). The
  * section's text depends only on the skills and whether the conversation has the family's apps, so it stays the same
- * from one request to the next. `brings` adds what loading a skill brings to the conversation.
+ * from one request to the next.
  */
-export function skillsExtension(
-	skills: readonly Skill[],
-	options: { computer: boolean; brings?: SkillBrings },
-): Extension {
+export function skillsExtension(skills: readonly Skill[], needs: SkillsNeeds): Extension {
+	const { computer, directory, hasApps, withAssistant, brings } = needs;
 	/** The skills a conversation is offered: those about the family's apps only when it has them. */
 	const offered = (apps: boolean) => (apps ? skills : skills.filter((skill) => !skill.needsApps));
 	const listingOf = (listed: readonly Skill[]) =>
-		[
-			guide(options.computer),
-			"",
-			...listed.map((skill) => `- ${skill.name}: ${withAssistant(skill.description)}`),
-		].join("\n");
+		[guide(needs), "", ...listed.map((skill) => `- ${skill.name}: ${withAssistant(skill.description)}`)].join("\n");
 	// Written once each: whether the conversation has the family's apps is all that changes the list.
 	const listings = { apps: listingOf(offered(true)), noApps: listingOf(offered(false)) };
 
@@ -330,9 +332,9 @@ export function skillsExtension(
 			if (skill === undefined) {
 				throw new Error(`There is no skill named "${args.name}". The skills are: ${names}.`);
 			}
-			const place = options.computer ? `${SANDBOX_SKILLS_DIR}/${skill.name}` : undefined;
+			const place = computer ? `${directory}/${skill.name}` : undefined;
 			const others = skill.files.filter((file) => file.path !== INSTRUCTIONS).map((file) => file.path);
-			const file = args.path === undefined ? undefined : findFile(skill, args.path);
+			const file = args.path === undefined ? undefined : findFile(skill, args.path, directory);
 			if (args.path !== undefined && file === undefined) {
 				throw new Error(`The ${skill.name} skill has no file ${args.path}. Its files: ${others.join(", ")}.`);
 			}
@@ -349,7 +351,7 @@ export function skillsExtension(
 			const where = place === undefined ? "" : `, in ${place}/ on your computer`;
 			const listed = others.length === 0 ? "" : ` Its other files: ${others.join(", ")}.`;
 			const header = `The ${skill.name} skill${where}.${listed}`;
-			const brought = await options.brings?.(skill, api);
+			const brought = await brings(skill, api);
 			return {
 				output: [
 					{
