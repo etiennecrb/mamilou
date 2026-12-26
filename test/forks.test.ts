@@ -32,14 +32,14 @@ import { messages as kinds } from "../src/agent/messages.ts";
 import { workspaceNeeds } from "../src/agent/workspace-files.ts";
 import { Allowances, allowTool } from "../src/extensions/approvals/allowances.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
-import { ARTIFACT_TOOL, Files } from "../src/extensions/conversations/files.ts";
+import { Files } from "../src/extensions/conversations/files.ts";
 import { ForkError } from "../src/extensions/conversations/fork-model.ts";
 import { Fork, Thread } from "../src/extensions/conversations/threads.ts";
 import { viewState, wholeView } from "../src/extensions/conversations/transcript.ts";
 import { NotesSeen } from "../src/extensions/notes/notes.ts";
 import { offerRunTools } from "../src/extensions/routines/routines.ts";
 import { sandboxState } from "../src/extensions/sandbox/sandbox.ts";
-import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
+import { ARTIFACT_TOOL, workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { openFileStore } from "../src/shared/file-store.ts";
 import { scriptedModels } from "./scripted-model.ts";
 

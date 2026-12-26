@@ -17,16 +17,13 @@ import {
 	type EntryId,
 	type EntryRecord,
 	type Harness,
-	type JsonObject,
 	ToolResultEntry,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { entriesOf } from "../../shared/scan.ts";
 import { plain } from "../../shared/stored.ts";
-import { NotesSeen } from "../notes/notes.ts";
-import { offerRunTools } from "../routines/routines.ts";
-import { carrySpend } from "../usage/usage-model.ts";
 import { handOvers, inWorkspace } from "./artifacts.ts";
+import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { Files, type HandedOver, stillListed } from "./files.ts";
 import { ForkError } from "./fork-model.ts";
 import { MESSAGE, type MessageData } from "./message-model.ts";
@@ -34,8 +31,8 @@ import { ModelChoice } from "./model-choice.ts";
 import { firstMessage } from "./steps.ts";
 import { Fork, type ForkState, Thread, Title, versionRoot } from "./threads.ts";
 
-/** What making a fork works with: the open Harness, and how the fork gets its model and its extensions. */
-export type ForkMakingDeps = {
+/** What making a fork works with: the open Harness, what the others do in its commit, and how it gets its model. */
+export type ForkMakingDeps = Pick<ConversationsNeeds, "cards" | "fork" | "handOver"> & {
 	harness: Harness;
 	context: Context;
 	/** The Harness clock. */
@@ -46,14 +43,6 @@ export type ForkMakingDeps = {
 	 * last switch up to there names, if any.
 	 */
 	configureModel(tx: Tx, id: ConversationId, at?: { switched: string | undefined }): Promise<void>;
-	/** Inside the fork commit, give the fork its parent's extensions as they are now (`connectors.ts`). */
-	inherit(tx: Tx, from: ConversationId, to: ConversationId): Promise<void>;
-	/** Inside the fork commit, forget the tools branch `id`'s source was allowed: it asks for them again. */
-	branched: (tx: Tx, id: ConversationId) => Promise<void>;
-	/** Inside the fork commit, give version `to` of `from` all it was given and allowed, its switches among them. */
-	copied: (tx: Tx, from: ConversationId, to: ConversationId) => Promise<void>;
-	/** What the calls that wait for an answer in conversation `id` show on their cards, by the call. */
-	waitingCalls: (id: ConversationId) => Promise<ReadonlyMap<string, JsonObject>>;
 };
 
 /** What a fork's model reads of a call that waited for the person where the fork starts. */
@@ -88,10 +77,10 @@ export function forkMaking(deps: ForkMakingDeps) {
 	 *   the fork's end without one (`cutCalls`);
 	 * - of its files, the library's and those its history up to `at` names; and to put back in its workspace, which
 	 *   starts empty, those that history handed over (`historyOf`), but the ones deleted since;
-	 * - none of what it saw of the notes, which the next message reads again from the history (`notesSeen`);
+	 * - none of what it saw of the notes, which the next message reads again from the history (`changedNotes`);
 	 * - its extensions as they are now, and the tools a search loaded, without those of a routine's run;
 	 * - its entry of MODELS, and the model it gives;
-	 * - what it cost (`usage-model.ts`), whose ceiling it is held to.
+	 * - what it cost, whose ceiling it is held to.
 	 */
 	async function forkIn(
 		source: ConversationId,
@@ -130,7 +119,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 				delete thread.quiet;
 			}
 			if (fork.kind === "branch") {
-				await deps.branched(tx, id);
+				await deps.fork.forgetAllowed(tx, id);
 			}
 			const files = await tx.doc(Files, id);
 			files.files = files.files
@@ -144,9 +133,9 @@ export function forkMaking(deps: ForkMakingDeps) {
 			} else {
 				files.restore = restore;
 			}
-			await tx.retireDoc(NotesSeen, id);
-			await deps.inherit(tx, source, id);
-			await offerRunTools(tx, id, false);
+			await deps.fork.forgetNotes(tx, id);
+			await deps.fork.inherit(tx, source, id);
+			await deps.fork.endRun(tx, id);
 			await deps.configureModel(tx, id, history);
 			for (const message of cut) {
 				await tx.appendEntry(ToolResultEntry, id, { model: [message], data: { diagnostics: [] } });
@@ -168,7 +157,7 @@ export function forkMaking(deps: ForkMakingDeps) {
 		if (cut.length === 0) {
 			return [];
 		}
-		const waiting = await deps.waitingCalls(source);
+		const waiting = await deps.cards.waiting(source);
 		return cut.map(({ id, name }) => ({
 			role: "toolResult",
 			toolCallId: id,
@@ -188,9 +177,9 @@ export function forkMaking(deps: ForkMakingDeps) {
 	async function copyOf(tx: Tx, source: ConversationId, id: ConversationId): Promise<void> {
 		Object.assign(await tx.doc(Thread, id), plain(await tx.doc(Thread, source)));
 		Object.assign(await tx.doc(Title, id), plain(await tx.doc(Title, source)));
-		await deps.copied(tx, source, id);
+		await deps.fork.copyGiven(tx, source, id);
 		Object.assign(await tx.doc(Files, id), plain(await tx.doc(Files, source)));
-		await carrySpend(tx, source, id);
+		await deps.fork.copySpend(tx, source, id);
 		const { sent: _, ...choice } = plain(await tx.doc(ModelChoice, source));
 		if (choice.entry !== undefined) {
 			Object.assign(await tx.doc(ModelChoice, id), choice);
@@ -224,8 +213,8 @@ export function forkMaking(deps: ForkMakingDeps) {
 			}
 		}
 		const last = new Map<string, HandedOver>();
-		for (const { file, path, conversationId } of handOvers(entries)) {
-			const inside = inWorkspace(path, conversationId);
+		for (const { file, path, conversationId } of handOvers(entries, deps.handOver)) {
+			const inside = inWorkspace(path, conversationId, deps.handOver);
 			if (inside === undefined) {
 				continue;
 			}

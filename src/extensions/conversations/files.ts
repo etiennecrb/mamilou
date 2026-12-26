@@ -263,12 +263,10 @@ export async function listArtifact(tx: Tx, id: ConversationId, artifact: StoredF
 	}
 }
 
-/** The tool that hands a workspace file to the person. Its results carry the file in their details, for the card. */
-export const ARTIFACT_TOOL = "create_artifact";
-
+/** What the result of a call that handed a file over keeps, for its card. */
 export type ArtifactDetails = { artifact: StoredFile };
 
-/** The artifact a `create_artifact` result made, if it made one. */
+/** The artifact a call that hands a file over made, if it made one, from its result's details. */
 export function artifactOf(details: unknown): StoredFile | undefined {
 	const artifact = (details as Partial<ArtifactDetails> | undefined)?.artifact;
 	return artifact?.origin === "artifact" ? artifact : undefined;

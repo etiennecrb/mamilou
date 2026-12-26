@@ -1,8 +1,17 @@
 // What the conversations ask of the rest of the app, whoever brings it (`ConversationsNeeds`).
 
-import type { Conversation, ConversationId, EntryId, Submission, Tx } from "@earendil-works/pi-durable";
+import type {
+	AgentState,
+	Conversation,
+	ConversationId,
+	EntryId,
+	JsonObject,
+	Submission,
+	Tx,
+} from "@earendil-works/pi-durable";
 import type { Charge } from "../../shared/complete.ts";
 import type { Language } from "../../shared/language.ts";
+import type { HandOver } from "./artifacts.ts";
 import type { StoredFile } from "./files.ts";
 import type { MessageKinds } from "./message-kinds.ts";
 import type { NoteChangeShown } from "./message-model.ts";
@@ -44,6 +53,51 @@ export type ConversationsNeeds = {
 	startConnectors: (person: string, id: ConversationId, switches: Readonly<Record<string, boolean>>) => Promise<void>;
 	/** Give a conversation the library, or take it away. */
 	giveLibrary: (conversation: Conversation, on: boolean) => Promise<void>;
+	/**
+	 * Set conversation `id`'s agent to what its connectors' switches and its person's choices give now, before a message
+	 * of theirs goes.
+	 */
+	syncConnectors: (id: ConversationId) => Promise<void>;
+	/** The cards a conversation's turn waits on until someone answers. */
+	cards: {
+		/** Whether conversation `id`'s turn is at rest on its cards: it waits then, as when it is over, and nothing runs. */
+		rests: (id: ConversationId) => Promise<boolean>;
+		/** What the calls that wait for an answer in conversation `id` show on their cards, by the call. */
+		waiting: (id: ConversationId) => Promise<ReadonlyMap<string, JsonObject>>;
+		/**
+		 * Inside a commit, the cards the turn under way in conversation `id` waits on: how to close them, for the input
+		 * that commit admits, and whether nothing else of that turn goes on. `undefined` when none is open.
+		 */
+		open: (tx: Tx, id: ConversationId) => Promise<{ rests: boolean; close: () => void } | undefined>;
+		/** Told after a commit that may have closed cards of conversation `id`: their calls end, and the turn reads the input. */
+		closed: (id: ConversationId) => Promise<void>;
+	};
+	/** What the others keep of a conversation, in a fork of it: each inside the commit that makes the fork. */
+	fork: {
+		/** Give conversation `to`, which Pi Durable did not fork, all `from` was given and allowed, its switches among them. */
+		copyGiven: (tx: Tx, from: ConversationId, to: ConversationId) => Promise<void>;
+		/** The same with what `from` cost: a fork has it already. */
+		copySpend: (tx: Tx, from: ConversationId, to: ConversationId) => Promise<void>;
+		/** Forget the tools the source of branch `id` was allowed: it asks for them again. */
+		forgetAllowed: (tx: Tx, id: ConversationId) => Promise<void>;
+		/** Forget what fork `id` saw of the notes, which `changedNotes` then reads again from its history. */
+		forgetNotes: (tx: Tx, id: ConversationId) => Promise<void>;
+		/** Give fork `to` the extensions of `from` as they are now, not as they were where it starts. */
+		inherit: (tx: Tx, from: ConversationId, to: ConversationId) => Promise<void>;
+		/** Withdraw from fork `id` the tools a routine's run alone is offered. */
+		endRun: (tx: Tx, id: ConversationId) => Promise<void>;
+	};
+	/** Whether a conversation with this agent is offered a routine's run's tools: its run has not ended. */
+	offersRunTools: (agent: AgentState | undefined) => boolean;
+	/** What the model reads that a step with tool `name` did, in the app's words: `undefined` for a tool it has none for. */
+	stepLabel: (name: string) => string | undefined;
+	/**
+	 * Whether tool `name` changes something beyond its conversation, or may: an answer that called it is not asked again,
+	 * which would do it twice.
+	 */
+	changesElsewhere: (name: string) => boolean;
+	/** How the assistant hands a file over from the workspace. */
+	handOver: HandOver;
 	/** Whether `person` was removed from the family and their removal is not over: nothing more is made for them. */
 	leaving: (person: string) => Promise<boolean>;
 	/** The family's limits. */

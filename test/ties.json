@@ -1,6 +1,1 @@
-{
-  "conversations/artifacts": ["sandbox/sandbox"],
-  "conversations/files": ["create_artifact"],
-  "conversations/fork-making": ["notes/notes", "routines/routines", "usage/usage-model"],
-  "conversations/forks": ["i18n", "note_edit", "nothing_to_report", "routines/routines", "schedule_pause"]
-}
+{}

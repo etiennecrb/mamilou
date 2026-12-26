@@ -14,10 +14,10 @@ import { BACKGROUND_CONTEXT, type Context, withAbortSignal } from "@earendil-wor
 import type { ConversationId, EntryRecord, ToolExecutionApi, ToolRegistration } from "@earendil-works/pi-durable";
 import { FileError } from "@earendil-works/pi-durable/env";
 import { context as agentContext, openAgent } from "../src/agent/agent.ts";
+import { fileHandOver } from "../src/agent/conversations-needs.ts";
 import { workspaceNeeds } from "../src/agent/workspace-files.ts";
 import { artifactPath, handOvers, inWorkspace } from "../src/extensions/conversations/artifacts.ts";
 import {
-	ARTIFACT_TOOL,
 	addUploads,
 	assetsOf,
 	BadFile,
@@ -27,7 +27,7 @@ import {
 	type StoredFile,
 } from "../src/extensions/conversations/files.ts";
 import { MESSAGE, type MessageData } from "../src/extensions/conversations/message-model.ts";
-import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
+import { ARTIFACT_TOOL, workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { createApp } from "../src/server/app.tsx";
 import { cleanName, numbered } from "../src/shared/file-names.ts";
 import { formatSize } from "../src/shared/file-size.ts";
@@ -410,16 +410,16 @@ test("an artifact's path in the workspace is the one its last create_artifact ca
 		call("c2", "out/budget.csv"),
 		result("c2", artifact),
 	];
-	assert.equal(artifactPath(entries, artifact), "out/budget.csv");
-	assert.equal(artifactPath(entries, { ...artifact, name: "other.csv" }), undefined);
+	assert.equal(artifactPath(entries, artifact, fileHandOver), "out/budget.csv");
+	assert.equal(artifactPath(entries, { ...artifact, name: "other.csv" }, fileHandOver), undefined);
 
 	// Handed over by a path from the root, in a conversation a fork reads: the fork has it in its own directory, at the
 	// same place, so that is where a deletion there removes it. A path outside the directory stays as it was given.
 	const from = (id: number, entry: EntryRecord) => ({ ...entry, conversationId: id as ConversationId });
 	const parents = [from(7, call("c3", "/work/7/out/budget.csv")), from(7, result("c3", artifact))];
-	assert.equal(artifactPath(parents, artifact), "out/budget.csv");
+	assert.equal(artifactPath(parents, artifact, fileHandOver), "out/budget.csv");
 	const outside = [from(7, call("c4", "/tmp/budget.csv")), from(7, result("c4", artifact))];
-	assert.equal(artifactPath(outside, artifact), "/tmp/budget.csv");
+	assert.equal(artifactPath(outside, artifact, fileHandOver), "/tmp/budget.csv");
 });
 
 test("a history's hand-overs are its create_artifact results that made a file, each with its call's path and conversation", () => {
@@ -452,7 +452,7 @@ test("a history's hand-overs are its create_artifact results that made a file, e
 		entry(9, result("c5", ARTIFACT_TOOL, { artifact: artifact("d", "Slides, shorter.md") })),
 	];
 	assert.deepEqual(
-		handOvers(entries).map((made) => [made.file.name, made.path, made.conversationId]),
+		handOvers(entries, fileHandOver).map((made) => [made.file.name, made.path, made.conversationId]),
 		[
 			["slides.md", "slides.md", 7],
 			["Slides, shorter.md", "./slides.md", 9],
@@ -461,7 +461,7 @@ test("a history's hand-overs are its create_artifact results that made a file, e
 });
 
 test("a path is in a conversation's workspace when it is under its directory, however it is spelled", () => {
-	const inside = (path: string) => inWorkspace(path, 7 as ConversationId);
+	const inside = (path: string) => inWorkspace(path, 7 as ConversationId, fileHandOver);
 	assert.equal(inside("out/chart.png"), "out/chart.png");
 	assert.equal(inside("./a.txt"), "a.txt", "two spellings of one path are one");
 	assert.equal(inside("out/../a.txt"), "a.txt");
