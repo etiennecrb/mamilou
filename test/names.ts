@@ -27,7 +27,7 @@ const DECLARING: Readonly<Record<string, { sort: keyof Names; property?: string 
 };
 
 /** The modules that hold an older version's names, to convert what it stored: history, not what the app stores now. */
-const HISTORY = ["stored-names.ts", "stored-owners.ts"].map((name) => join("src", "agent", name));
+export const HISTORY = ["stored-names.ts", "stored-owners.ts"].map((name) => join("src", "agent", name));
 
 /** The properties of a message as Pi Durable takes it (its `EntryDraft`). */
 const OF_A_MESSAGE = new Set(["kind", "model", "data", "head", "edits"]);
@@ -43,7 +43,7 @@ function givenAsMessage({ parent }: ObjectLiteralExpression): boolean {
 }
 
 /** What `object` gives each of its named properties. */
-function propertiesOf(object: ObjectLiteralExpression): Map<string, Expression> {
+export function propertiesOf(object: ObjectLiteralExpression): Map<string, Expression> {
 	const found = new Map<string, Expression>();
 	for (const property of object.properties) {
 		if (isPropertyAssignment(property)) {
