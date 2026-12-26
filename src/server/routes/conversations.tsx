@@ -66,7 +66,7 @@ export function conversationRoutes(app: Hono<Env>): void {
 				render: () => renderChrome(c, conversation.id),
 				composer: () => renderMenus(c, conversation.id),
 				notes: () => my.notes.read(),
-				panel: () => my.library.context(conversation.id),
+				panel: () => my.panel(conversation.id),
 				authors: () => authorsOf(my, conversation.id),
 				versions: (entries) => versionsOf(my, entries),
 				forks: () => my.forkMarks(conversation.id),

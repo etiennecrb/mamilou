@@ -9,9 +9,9 @@ import {
 	placedFiles,
 } from "../extensions/conversations/files.ts";
 import { chatSource } from "../extensions/conversations/threads.ts";
-import { collectIntoProject } from "../extensions/library/library-tools.ts";
 import type { SandboxNeeds } from "../extensions/sandbox/workspace.ts";
 import type { FileStore } from "../shared/file-store.ts";
+import { collectIntoProject } from "./library-needs.ts";
 
 /** A workspace's files: the conversation's, with their bytes in `store`. */
 export function workspaceNeeds(store: FileStore): SandboxNeeds {

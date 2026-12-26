@@ -1224,7 +1224,7 @@ test("without a sandbox, a text file goes in the message, and a file the model c
 		assert.match(JSON.stringify(sent?.content), /<file name=\\"courses.txt\\">\\nMilk\\nEggs/);
 		assert.equal((await agent.as(OWNER).file(id, text.file.sha))?.name, "courses.txt");
 		assert.equal(await agent.as(OWNER).file(id, "f".repeat(64)), undefined);
-		assert.deepEqual((await agent.as(OWNER).library.context(id)).removed, []);
+		assert.deepEqual((await agent.as(OWNER).panel(id)).removed, []);
 
 		// The thread is titled after its files when the message has no text. The answer is awaited too, so closing the
 		// agent does not cut it off.
@@ -1253,7 +1253,7 @@ test("without a sandbox, a text file goes in the message, and a file the model c
 		// bytes and name, for the transcript and the panel. Once only.
 		assert.equal(await agent.as(OWNER).removeFile(id, text.file.sha, "courses.txt"), true);
 		assert.equal(await agent.as(OWNER).file(id, text.file.sha), undefined);
-		assert.deepEqual((await agent.as(OWNER).library.context(id)).removed, [`${text.file.sha}/courses.txt`]);
+		assert.deepEqual((await agent.as(OWNER).panel(id)).removed, [`${text.file.sha}/courses.txt`]);
 		assert.equal(await agent.as(OWNER).removeFile(id, text.file.sha, "courses.txt"), false);
 	} finally {
 		await agent.close();

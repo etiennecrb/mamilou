@@ -1,9 +1,9 @@
 // A conversation's page, or the draft's, and the chrome its stream sends again.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
+import type { PanelContext } from "../agent/panel.ts";
 import { config } from "../config.ts";
 import type { PageView } from "../extensions/conversations/fork-model.ts";
-import type { PanelContext } from "../extensions/library/librarian.ts";
 import type { NoteVersions } from "../extensions/notes/note-model.ts";
 import { editsIn, projectNote } from "../extensions/notes/notes.ts";
 import { ComposerMenus } from "../ui/composer.tsx";
@@ -56,7 +56,7 @@ async function offersOf(c: Context, open?: { id: ConversationId; panel?: PanelCo
 
 /** The composer's menus of conversation `id`, or of a new chat: what they offer may have changed since the page came. */
 export async function renderMenus(c: Context, id?: ConversationId): Promise<string> {
-	const open = id === undefined ? undefined : { id, panel: await me(c).library.context(id) };
+	const open = id === undefined ? undefined : { id, panel: await me(c).panel(id) };
 	return (<ComposerMenus {...menusOf(id, await offersOf(c, open), languageOf(c))} />).toString();
 }
 
@@ -79,7 +79,7 @@ async function openConversation(my: Me, id: ConversationId, view: PageView): Pro
 	return {
 		id,
 		view,
-		panel: await my.library.context(id),
+		panel: await my.panel(id),
 		authors: await authorsOf(my, id),
 		versions: await versionsOf(my, view.entries),
 		requests: await my.requestIds(id),

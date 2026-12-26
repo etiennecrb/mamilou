@@ -10,9 +10,10 @@ import { createRegistry, Harness, type ToolExecutionApi } from "@earendil-works/
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
 import { buildModels } from "../src/agent/build-models.ts";
+import { collectIntoProject, dropOtherProjects, libraryNeeds } from "../src/agent/library-needs.ts";
 import { notesNeeds } from "../src/agent/notes-needs.ts";
 import { FAUX_MODELS } from "../src/config.ts";
-import { allowed } from "../src/extensions/approvals/gate.ts";
+import type { allowed } from "../src/extensions/approvals/gate.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
 import { cardOf, isStep } from "../src/extensions/conversations/steps.ts";
 import { chatSource, Thread } from "../src/extensions/conversations/threads.ts";
@@ -20,7 +21,6 @@ import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/exten
 import {
 	addToLibrary,
 	applyDescription,
-	dropOtherProjects,
 	emptyLibrary,
 	grantedOf,
 	LIBRARY_OPEN_TOOL,
@@ -35,7 +35,7 @@ import {
 	setDescription,
 	writeLibrary,
 } from "../src/extensions/library/library.ts";
-import { collectIntoProject, libraryApprovals, libraryExtension } from "../src/extensions/library/library-tools.ts";
+import { libraryApprovals, libraryExtension } from "../src/extensions/library/library-tools.ts";
 import type { Source } from "../src/extensions/notes/note-model.ts";
 import { notesExtension } from "../src/extensions/notes/note-tools.ts";
 import { editNotes } from "../src/extensions/notes/notes.ts";
@@ -56,6 +56,12 @@ import { asking } from "./asking-fixture.ts";
 
 const page = (at = 1_000): Source => ({ by: "page", at });
 const sha = (digit: string) => digit.repeat(64);
+
+const notOpen = () => assert.fail("nothing here reaches the rest of the app");
+/** What the app gives the library, on what is stored alone. */
+const needs = libraryNeeds({
+	later: { uploads: notOpen, connectors: notOpen, reading: () => undefined, charge: notOpen },
+});
 const lease = { sha: sha("a"), name: "lease.pdf", size: 1200, type: "application/pdf" };
 
 test("a file is added once, a name taken is numbered or versioned, and every version is kept for the sweep", () => {
@@ -168,7 +174,7 @@ test("a request to read the library is a card, never a step, and asks only for t
 async function withHarness(run: (harness: Harness) => Promise<void>) {
 	const registry = createRegistry();
 	registry.install(notesExtension(notesNeeds));
-	registry.install(libraryExtension({ allowed }));
+	registry.install(libraryExtension(needs));
 	const harness = await Harness.open(
 		new MemoryStorage(),
 		{ models: buildModels(FAUX_MODELS).models, registry },
@@ -194,7 +200,9 @@ function toolApi(harness: Harness, conversationId: number, callId = "call-1") {
 
 /** A tool of the library, for a call that `yes` allows. */
 const tool = (name: string, yes?: Awaited<ReturnType<typeof allowed>>) => {
-	const found = libraryExtension({ allowed: async () => yes }).tools?.find((candidate) => candidate.name === name);
+	const found = libraryExtension({ ...needs, allowed: async () => yes }).tools?.find(
+		(candidate) => candidate.name === name,
+	);
 	assert.ok(found);
 	return found;
 };
@@ -289,7 +297,7 @@ test("a family file opens only once granted, its project's without asking, and a
 		const files = (await harness.snapshot(Files, chat, context))?.files ?? [];
 		assert.deepEqual(files.map(workspacePath), ["project/quote.pdf"]);
 
-		const { [LIBRARY_REQUEST_TOOL]: rule } = libraryApprovals(() => harness);
+		const { [LIBRARY_REQUEST_TOOL]: rule } = libraryApprovals(needs, () => harness);
 		assert.ok(rule);
 		const ask = (...paths: string[]) => rule.prepare({ paths }, { conversation: chat }, context);
 		const asked = await ask("library/lease.pdf", "library/nothing.pdf");
@@ -332,7 +340,7 @@ test("a request gives the files left ticked of those shown, and says which it di
 		await add(lease);
 		await add(named("quote.pdf", "b"));
 		await add(named("will.pdf", "c"));
-		const { [LIBRARY_REQUEST_TOOL]: rule } = libraryApprovals(() => harness);
+		const { [LIBRARY_REQUEST_TOOL]: rule } = libraryApprovals(needs, () => harness);
 		assert.ok(rule);
 		const asked = await rule.prepare(
 			{ paths: ["library/lease.pdf", "library/quote.pdf", "library/will.pdf"] },
@@ -376,8 +384,8 @@ test("a request gives the files left ticked of those shown, and says which it di
 });
 
 test("a request waits for the person, whose yes brings the files they left ticked into the conversation", async () => {
-	const rules = libraryApprovals(() => app.harness);
-	const app = await asking([notesExtension(notesNeeds), libraryExtension({ allowed })], rules);
+	const rules = libraryApprovals(needs, () => app.harness);
+	const app = await asking([notesExtension(notesNeeds), libraryExtension(needs)], rules);
 	await app.harness.commit(
 		(tx) => writeLibrary(tx, 2, (data) => addToLibrary(data, lease, page(), "separate").data),
 		context,

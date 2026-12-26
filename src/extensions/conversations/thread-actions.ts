@@ -1,10 +1,9 @@
 // What a person does to a thread: fork it, star or archive it in their own list, name it, share it, delete it.
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Conversation, ConversationId, EntryId, Harness } from "@earendil-works/pi-durable";
+import type { Conversation, ConversationId, EntryId, Harness, Tx } from "@earendil-works/pi-durable";
 import { deleteThreads } from "../../agent/forget.ts";
 import type { Language } from "../../shared/language.ts";
-import { dropOtherProjects } from "../library/library.ts";
 import { projectNote, readNotes } from "../notes/notes.ts";
 import type { Conversations } from "./conversations.ts";
 import type { Forks, MadeVersion } from "./forks.ts";
@@ -23,10 +22,13 @@ type ThreadActionsDeps = {
 	owner: string;
 	limitOn: Messenger["limitOn"];
 	sendMessage: Messenger["sendMessage"];
+	/** Inside a commit, take out of conversation `id`'s files those of every project but `project`, the one it is in. */
+	dropOtherProjects: (tx: Tx, id: ConversationId, project: number | undefined) => Promise<void>;
 };
 
-export function threadActions({ harness, conversations, forks, owner, limitOn, sendMessage }: ThreadActionsDeps) {
-	const { readThread, ownThread } = conversations;
+export function threadActions(deps: ThreadActionsDeps) {
+	const { harness, forks, owner, limitOn, sendMessage, dropOtherProjects } = deps;
+	const { readThread, ownThread } = deps.conversations;
 
 	/** Send the message version `made` starts with, as `person`'s, and go on in it. */
 	async function sendIn(

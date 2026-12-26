@@ -3,12 +3,12 @@
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
 import { isBusy } from "../agent/open-cards.ts";
+import type { PanelContext } from "../agent/panel.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import type { ConnectorSwitch } from "../extensions/connectors/connector-model.ts";
 import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
 import type { RequestIds } from "../extensions/conversations/transcript.ts";
-import type { PanelContext } from "../extensions/library/librarian.ts";
 import type { NotesData, NoteVersions } from "../extensions/notes/note-model.ts";
 import type { ConversationCost } from "../extensions/usage/usage.ts";
 import { assistantName, t } from "../i18n.ts";
