@@ -45,9 +45,10 @@ export type Proposal =
 
 /**
  * What a call that changes the calendar keeps for its card: the change it proposes and, as it writes it, what became
- * of each event, in the card's order.
+ * of each event, in the card's order. Once it is over, whoever held it says how it was `asked`: with no answer when it
+ * never let the call run.
  */
-export type CalendarDetails = { proposal: Proposal; decided?: Decided[] };
+export type CalendarDetails = { proposal: Proposal; decided?: Decided[]; asked?: { answer?: string } };
 
 /**
  * What became of one event of a proposal: `writing` until its call ends, `unknown` when nothing then says whether it was
@@ -106,20 +107,22 @@ export function pickedOf(choice: unknown): number[] {
 
 /**
  * What became of the change whose card keeps `details`, once a person answered it, picking the events `picked`, none
- * for a no: what its call said of each so far, the others `writing` until the call is `over`. `undefined` without a
- * change to show.
+ * for a no: what its call said of each so far, the others `writing` until the call is `over`. A call that never ran,
+ * as when the calendar's tools went before it could, wrote nothing. `undefined` without a change to show.
  */
 export function outcomeOf(details: unknown, picked: readonly number[], over: boolean): ChangeOutcome | undefined {
 	const proposal = proposalOf(details);
 	if (proposal === undefined) {
 		return undefined;
 	}
-	const { decided } = details as CalendarDetails;
+	const { decided, asked } = details as CalendarDetails;
+	const ran = asked === undefined || asked.answer !== undefined;
+	const ended = ran ? "unknown" : "failed";
 	const events = proposedEvents(proposal).map(({ title }, index): Decided => {
 		if (!picked.includes(index)) {
 			return { title, result: "refused" };
 		}
-		return decided?.[index] ?? { title, result: over ? "unknown" : "writing" };
+		return decided?.[index] ?? { title, result: over ? ended : "writing" };
 	});
 	return { action: proposal.action, events };
 }

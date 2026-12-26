@@ -60,13 +60,25 @@ function fakeCalendar(hold: Record<string, Promise<void>> = {}) {
 	return { client, written };
 }
 
-/** The calendar on `client`, its changes held by the approvals unless `gate` is false, and the cards. */
-function family(client: CalendarClient, storage?: Storage, gate = true) {
-	const needs = { client: () => client, timeZone: "Europe/Paris", allowed };
-	return asking([calendarExtension(needs)], calendarApprovals(needs), {
+/**
+ * The calendar on `client`, its changes held by the approvals unless `gate` is false, and the cards. `disconnect` ends
+ * the calendar's connection, and `uninstall` removes its tools, as the app does after it.
+ */
+async function family(client: CalendarClient, storage?: Storage, gate = true) {
+	let connected: CalendarClient | undefined = client;
+	const needs = { client: () => connected, timeZone: "Europe/Paris", allowed };
+	const extension = calendarExtension(needs);
+	const app = await asking([extension], calendarApprovals(needs), {
 		gate,
 		...(storage === undefined ? {} : { storage }),
 	});
+	return {
+		...app,
+		disconnect: () => {
+			connected = undefined;
+		},
+		uninstall: () => app.registry.uninstall(extension),
+	};
 }
 
 test("a change waits for a yes, then writes the events picked on its card alone, and the model hears the rest", async () => {
@@ -134,6 +146,42 @@ test("without the approvals, a change writes nothing", async () => {
 	const { result } = await app.call(CALENDAR_CREATE_TOOL, { events: [FAIR] });
 	assert.equal(result.isError, true);
 	assert.match(contentText(result.content), /Nobody approved this change/);
+	assert.deepEqual(written, []);
+	await app.close();
+});
+
+test("a yes once the calendar is not connected any more changes nothing, and the card says so", async () => {
+	const { client, written } = fakeCalendar();
+	const app = await family(client);
+	await app.card(CALENDAR_CREATE_TOOL, { events: [SWIMMING, FAIR] });
+	app.disconnect();
+	assert.equal(await app.decide(CALENDAR_CREATE_TOOL, "once", [1]), "sent");
+	const { text, isError, details } = await app.result();
+	assert.equal(isError, true);
+	assert.equal(
+		text,
+		"The person approved your proposal, but the family calendar is not connected any more: nothing was changed.",
+	);
+	assert.deepEqual(outcomeOf(details, [1], true)?.events, [
+		{ title: "Swimming", result: "refused" },
+		{ title: "Fair", result: "failed", error: "the family calendar is not connected any more" },
+	]);
+	assert.deepEqual(written, []);
+	await app.close();
+});
+
+test("a yes once the calendar's tools are gone changes nothing, and the card says so", async () => {
+	const { client, written } = fakeCalendar();
+	const app = await family(client);
+	await app.card(CALENDAR_CREATE_TOOL, { events: [SWIMMING, FAIR] });
+	app.uninstall();
+	assert.equal(await app.decide(CALENDAR_CREATE_TOOL, "once", [1]), "sent");
+	const { isError, details } = await app.result();
+	assert.equal(isError, true);
+	assert.deepEqual(outcomeOf(details, [1], true)?.events, [
+		{ title: "Swimming", result: "refused" },
+		{ title: "Fair", result: "failed" },
+	]);
 	assert.deepEqual(written, []);
 	await app.close();
 });
