@@ -58,6 +58,7 @@ import { notesFor, projectNote, readNotes } from "../extensions/notes/notes.ts";
 import { summaryTidier } from "../extensions/notes/project-summary.ts";
 import { notifier } from "../extensions/notifications/push.ts";
 import { isPicture, People, type PeopleData, profileOf } from "../extensions/people/people.ts";
+import { Removals } from "../extensions/people/removals.ts";
 import type { ApprovalAnswer, Reply } from "../extensions/questions/ask.ts";
 import { routineChanges } from "../extensions/routines/routine-changes.ts";
 import type { Rule } from "../extensions/routines/routine-rules.ts";
@@ -89,7 +90,7 @@ import {
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
-import { type PersonRemovals, Removals, removals } from "./removal.ts";
+import { type PersonRemovals, removals } from "./removal.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
 import { openSandbox, readyConversations, sweepFiles } from "./startup.ts";
 import { renameStored } from "./stored-names.ts";

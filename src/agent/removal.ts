@@ -6,14 +6,7 @@
 // removal the app stopped in the middle of is finished at the next start or night.
 
 import type { Context } from "@earendil-works/chord/context";
-import {
-	type ConversationId,
-	defineDoc,
-	type Harness,
-	InboxDoc,
-	LiveDoc,
-	type SetTimer,
-} from "@earendil-works/pi-durable";
+import { type ConversationId, type Harness, InboxDoc, LiveDoc, type SetTimer } from "@earendil-works/pi-durable";
 import type { FamilyApps } from "../extensions/cliquet-apps/apps.ts";
 import type { LeavingApps } from "../extensions/cliquet-apps/apps-lists.ts";
 import { callerKey } from "../extensions/cliquet-apps/cliquet-accounts.ts";
@@ -27,6 +20,7 @@ import { RECAP_TIMEOUT_MS } from "../extensions/conversations/recap.ts";
 import { threadsOf } from "../extensions/conversations/threads.ts";
 import { Notes, notesOf } from "../extensions/notes/notes.ts";
 import { nameOf, People, type PeopleData } from "../extensions/people/people.ts";
+import { Removals, type RemovalsData } from "../extensions/people/removals.ts";
 import type { RoutineChanges } from "../extensions/routines/routine-changes.ts";
 import { routinesOf } from "../extensions/routines/routines.ts";
 import { payerOf } from "../extensions/usage/caps.ts";
@@ -75,22 +69,6 @@ export type Removed = {
 	/** Cliquet has not confirmed yet that it deleted their account: it is asked again, at each start and night too. */
 	appsPending: boolean;
 };
-
-/**
- * The people removed whose removal is not over, by address, each with when they were removed: what was under way for
- * them may still go on, and a conversation it goes on in may still be theirs. From the commit that removes them to the
- * one that finds nothing more of theirs; a start, or the night, finishes one that was interrupted.
- */
-type RemovalsData = { people: Record<string, { at: number }> };
-
-/** A line or two, for a minute after a removal: every change is stored whole. */
-export const Removals = defineDoc<RemovalsData>({
-	kind: "people.removals",
-	version: 1,
-	scope: "session",
-	initial: () => ({ people: {} }),
-	checkpointWhen: () => true,
-});
 
 /**
  * How long the request that removes a person waits for what was under way for them to stop. A run that stops does so

@@ -1,6 +1,5 @@
 {
   "agent/answer-watch": ["conversations.notice"],
-  "agent/removal": ["people.removals"],
   "approvals/guard": [
     "conversations/message-model",
     "conversations/said",
@@ -181,7 +180,6 @@
   ],
   "notes/notes": ["conversations/threads", "people/people"],
   "notifications/push": ["i18n"],
-  "people/people-prompt": ["conversations/threads"],
   "questions/ask": ["approvals.decision", "i18n", "library.grant"],
   "routines/routine-changes": [
     "conversations/messaging",

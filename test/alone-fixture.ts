@@ -23,10 +23,26 @@ export async function alone(extensions: readonly Extension[], options: Pick<Harn
 	);
 	const { provider, id: modelId } = faux.getModel();
 	const root = await harness.root(context, { agent: { model: { provider, modelId } } });
+	/** Send a message that `answers` answer, and wait for the last. */
+	async function send(answers: Parameters<typeof faux.setResponses>[0]): Promise<void> {
+		faux.setResponses(answers);
+		await (await root.submit({ type: "input", content: "Please." }, context)).wait(context);
+	}
 	return {
 		harness,
 		/** The one conversation, whose agent has the extensions. */
 		root,
+		/** What the model reads of a message, its instructions included. */
+		async ask(): Promise<string> {
+			let read = "";
+			await send([
+				(transcript) => {
+					read = JSON.stringify(transcript.messages);
+					return fauxAssistantMessage("Done.");
+				},
+			]);
+			return read;
+		},
 		/**
 		 * A message the model answers with a call of `tool`: what the model read before it called, its instructions
 		 * included, and the call's result.
@@ -34,7 +50,7 @@ export async function alone(extensions: readonly Extension[], options: Pick<Harn
 		async call(tool: string, args: JsonObject): Promise<{ read: string; result: ToolResultMessage }> {
 			let read = "";
 			let result: ToolResultMessage | undefined;
-			faux.setResponses([
+			await send([
 				(transcript) => {
 					read = JSON.stringify(transcript.messages);
 					return fauxAssistantMessage(fauxToolCall(tool, args), { stopReason: "toolUse" });
@@ -44,7 +60,6 @@ export async function alone(extensions: readonly Extension[], options: Pick<Harn
 					return fauxAssistantMessage("Done.");
 				},
 			]);
-			await (await root.submit({ type: "input", content: "Please." }, context)).wait(context);
 			if (result === undefined) {
 				throw new Error(`${tool} gave no result`);
 			}
