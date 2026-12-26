@@ -14,16 +14,19 @@
 // attachment is, so the sandbox boundary does not change. A library's bytes are in DATA_DIR/files with every other
 // file's, and `sweep()` keeps those a library lists, its earlier versions included.
 
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type AgentState,
 	type ConversationId,
 	type DocumentReader,
 	defineDocFamily,
+	type Storage,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { freeName, isNumberOf } from "../../shared/file-names.ts";
 import { formatSize } from "../../shared/file-size.ts";
 import type { Language } from "../../shared/language.ts";
+import { withDeltas } from "../../shared/scan.ts";
 import { cleanDescription } from "../../shared/sentence.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { visible } from "../../shared/text.ts";
@@ -321,6 +324,11 @@ export type Libraries = {
 
 export type Reader = Pick<DocumentReader, "snapshot">;
 
+/** The library of note `note`, as `read` has it: empty while it lists nothing. */
+export async function readLibrary(read: Reader, note: number, context: Context): Promise<LibraryData> {
+	return (await read.snapshot(Library, String(note), context)) ?? emptyLibrary();
+}
+
 /** A library file as a line the model reads: its path, its type and size, and what it is. */
 export function fileLine(dir: LibraryDir, file: LibraryFile, mark = ""): string {
 	const { type, size } = file.current;
@@ -531,6 +539,20 @@ export async function forgetInLibraries(tx: Tx, libraries: readonly number[], id
 			markErased(doc);
 		}
 	}
+}
+
+/**
+ * For a start's commit that forgets erased conversations (`forgetAtStart` in `forget.ts`): what it calls, before its
+ * first table write, to have every library stored whole when `storage` keeps an older revision, which may
+ * still name one: Pi Durable then drops those.
+ */
+export async function wholeLibraries(storage: Storage, context: Context): Promise<(tx: Tx) => Promise<void>> {
+	const libraries = await withDeltas(storage, Library.definition.kind, context);
+	return async (tx) => {
+		for (const note of libraries) {
+			markErased(await tx.doc(Library, note, null));
+		}
+	};
 }
 
 /**

@@ -10,7 +10,7 @@ import { listedFiles } from "../extensions/conversations/files.ts";
 import type { modelChoices } from "../extensions/conversations/model-choice.ts";
 import { threadState } from "../extensions/conversations/threads.ts";
 import type { jobClocks } from "../extensions/jobs/clocks.ts";
-import { emptyLibrary, holdsOtherProject, Library, libraryShas } from "../extensions/library/library.ts";
+import { holdsOtherProject, libraryShas, readLibrary } from "../extensions/library/library.ts";
 import { readNotes } from "../extensions/notes/notes.ts";
 import { pictures, readPeople } from "../extensions/people/people.ts";
 import { type Sandbox, type SandboxOptions, sandboxForgotten } from "../extensions/sandbox/sandbox.ts";
@@ -154,7 +154,7 @@ export async function sweepFiles({ harness, store, listed, renderers }: FilesAtS
 	// The libraries' files, earlier versions included, with or without a sandbox to read them: a deployment that goes
 	// without one for a while keeps them.
 	for (const note of (await readNotes(harness, context)).notes) {
-		for (const sha of libraryShas((await harness.snapshot(Library, String(note.id), context)) ?? emptyLibrary())) {
+		for (const sha of libraryShas(await readLibrary(harness, note.id, context))) {
 			kept.add(sha);
 		}
 	}

@@ -35,8 +35,10 @@ import {
 	type EntryRecord,
 	type Harness,
 	type JsonObject,
+	type Storage,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { withDeltas } from "../../shared/scan.ts";
 import { changed, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { upTo, visibleLine } from "../../shared/text.ts";
 import { DAY_MS } from "../../shared/zone.ts";
@@ -534,6 +536,24 @@ export async function forgetInNotes(tx: Tx, ids: ReadonlySet<number>): Promise<N
 		}
 	}
 	return before;
+}
+
+/**
+ * For a start's commit that forgets erased conversations (`forgetAtStart` in `forget.ts`): what it calls, before its
+ * first table write, to have the notes and their versions stored whole when `storage` keeps an older revision, which may
+ * still name one: Pi Durable then drops those.
+ */
+export async function wholeNotes(storage: Storage, context: Context): Promise<(tx: Tx) => Promise<void>> {
+	const notes = await withDeltas(storage, Notes.definition.kind, context);
+	const histories = await withDeltas(storage, NoteHistory.definition.kind, context);
+	return async (tx) => {
+		if (notes.length > 0) {
+			markErased(await tx.doc(Notes));
+		}
+		for (const note of histories) {
+			markErased(await tx.doc(NoteHistory, note, null));
+		}
+	};
 }
 
 /** The notes as they are now, outside any commit. */

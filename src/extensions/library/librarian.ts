@@ -15,11 +15,10 @@ import type { Language } from "../../shared/language.ts";
 import {
 	type AddMode,
 	addToLibrary,
-	emptyLibrary,
 	type GivenFile,
-	Library,
 	type LibraryData,
 	LibraryError,
+	readLibrary,
 	removeFromLibrary,
 	restoreLibraryVersion,
 	type Source,
@@ -107,8 +106,7 @@ export function librarian(
 			}
 			return {
 				async read(note: number): Promise<LibraryData> {
-					const id = await theirs(note);
-					return (await harness.snapshot(Library, String(id), context)) ?? emptyLibrary();
+					return readLibrary(harness, await theirs(note), context);
 				},
 				/**
 				 * Add a stored file uploaded on the library's page: under a name the library has, a new version of that
@@ -179,7 +177,7 @@ export function librarian(
 					if (!isSha(sha) || !(await reads(note))) {
 						return undefined;
 					}
-					const data = (await harness.snapshot(Library, String(note), context)) ?? emptyLibrary();
+					const data = await readLibrary(harness, note, context);
 					const found = data.files.find((candidate) => candidate.id === file);
 					const version = [found?.current, ...(found?.versions ?? [])].find((candidate) => candidate?.sha === sha);
 					if (found === undefined || version === undefined || (await store.size(sha)) === undefined) {

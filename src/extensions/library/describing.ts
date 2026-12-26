@@ -16,7 +16,7 @@ import type { FileStore } from "../../shared/file-store.ts";
 import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
 import { runPython } from "../../shared/python.ts";
 import { sentenceOf } from "../../shared/sentence.ts";
-import { applyDescription, emptyLibrary, Library } from "./library.ts";
+import { applyDescription, Library, readLibrary } from "./library.ts";
 import type { LibraryNeeds } from "./library-needs.ts";
 
 /** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
@@ -267,7 +267,7 @@ export function describer(
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	async function describeOne(note: number, id: number): Promise<void> {
-		const data = (await harness.snapshot(Library, String(note), BACKGROUND_CONTEXT)) ?? emptyLibrary();
+		const data = await readLibrary(harness, note, BACKGROUND_CONTEXT);
 		const file = data.files.find((candidate) => candidate.id === id);
 		const env = reading();
 		if (file?.describing === undefined || env === undefined) {
@@ -336,7 +336,7 @@ export function describer(
 			timer = undefined;
 			void (async () => {
 				for (const note of await libraries(harness, BACKGROUND_CONTEXT)) {
-					const data = (await harness.snapshot(Library, String(note), BACKGROUND_CONTEXT)) ?? emptyLibrary();
+					const data = await readLibrary(harness, note, BACKGROUND_CONTEXT);
 					for (const file of data.files) {
 						const key = `${note}/${file.id}/${file.current.sha}/${file.description}`;
 						if (file.describing !== undefined && !describingNow.has(key) && !failed.has(key)) {

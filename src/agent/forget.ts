@@ -12,13 +12,11 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, Harness, Storage, Tx } from "@earendil-works/pi-durable";
 import { handOnThreads } from "../extensions/conversations/thread-owners.ts";
 import { deletionOf, isForgotten, markDeleted, threadsOf } from "../extensions/conversations/threads.ts";
-import { forgetInLibraries, Library } from "../extensions/library/library.ts";
+import { forgetInLibraries, wholeLibraries } from "../extensions/library/library.ts";
 import { type Source, unnamed } from "../extensions/notes/note-model.ts";
-import { forgetInNotes, NoteHistory, Notes } from "../extensions/notes/notes.ts";
-import { forgetInRoutines, RoutineRuns, Routines } from "../extensions/routines/routines.ts";
+import { forgetInNotes, wholeNotes } from "../extensions/notes/notes.ts";
+import { forgetInRoutines, wholeRoutines } from "../extensions/routines/routines.ts";
 import { forgetInSandbox } from "../extensions/sandbox/sandbox.ts";
-import { everyItem } from "../shared/scan.ts";
-import { markErased } from "../shared/stored.ts";
 import { librariesIn } from "./library-needs.ts";
 import { messages } from "./messages.ts";
 
@@ -92,21 +90,6 @@ export async function removeThreadsOf(
 }
 
 /**
- * The keys of the documents of `kind` with a delta since their base, empty for a single document's: one that holds only
- * its base keeps nothing older.
- */
-async function withDeltas(storage: Storage, kind: string, context: Context): Promise<string[]> {
-	const keys: string[] = [];
-	const query = { scope: { kind: "session" }, at: "current", kind } as const;
-	for await (const record of everyItem((cursor, limit) => storage.scanDocuments(query, limit, cursor, context))) {
-		if (((await storage.document(record.id, "current", context))?.deltasSinceBase ?? 0) > 0) {
-			keys.push(record.key ?? "");
-		}
-	}
-	return keys;
-}
-
-/**
  * At a start whose purge erased conversations `purged`, before the root opens: forget them, as their deletion did,
  * which catches a conversation that came to live off one since; and, in the same commit, store every note, note
  * history, library, the routines and every routine's runs whole, by counting an erasure on each that holds a delta.
@@ -120,27 +103,13 @@ export async function forgetAtStart(
 	purged: readonly number[],
 	context: Context,
 ): Promise<void> {
-	const notes = await withDeltas(storage, Notes.definition.kind, context);
-	const histories = await withDeltas(storage, NoteHistory.definition.kind, context);
-	const libraries = await withDeltas(storage, Library.definition.kind, context);
-	const routines = await withDeltas(storage, Routines.definition.kind, context);
-	const runs = await withDeltas(storage, RoutineRuns.definition.kind, context);
+	const storeNotes = await wholeNotes(storage, context);
+	const storeLibraries = await wholeLibraries(storage, context);
+	const storeRoutines = await wholeRoutines(storage, context);
 	await harness.commit(async (tx) => {
 		await forgetConversations(tx, purged);
-		if (notes.length > 0) {
-			markErased(await tx.doc(Notes));
-		}
-		if (routines.length > 0) {
-			markErased(await tx.doc(Routines));
-		}
-		for (const key of histories) {
-			markErased(await tx.doc(NoteHistory, key, null));
-		}
-		for (const key of libraries) {
-			markErased(await tx.doc(Library, key, null));
-		}
-		for (const key of runs) {
-			markErased(await tx.doc(RoutineRuns, key, null));
-		}
+		await storeNotes(tx);
+		await storeLibraries(tx);
+		await storeRoutines(tx);
 	}, context);
 }

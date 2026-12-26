@@ -21,7 +21,6 @@ import { cleanName } from "../../shared/file-names.ts";
 import type { Language } from "../../shared/language.ts";
 import {
 	addToLibrary,
-	emptyLibrary,
 	fileKey,
 	fileLine,
 	type GivenFile,
@@ -32,7 +31,6 @@ import {
 	LIBRARY_OPEN_TOOL,
 	LIBRARY_REQUEST_TOOL,
 	type Libraries,
-	Library,
 	type LibraryData,
 	LibraryError,
 	type LibraryFile,
@@ -43,6 +41,7 @@ import {
 	pathsIn,
 	REQUEST_MAX,
 	type Reader,
+	readLibrary,
 	requestedFiles,
 	requestedPaths,
 	resolve,
@@ -59,7 +58,7 @@ export async function librariesOf(
 	context: Context,
 ): Promise<Libraries> {
 	const { family, project } = await needs.librariesOf(read, id, context);
-	const dataOf = async (note: number) => (await read.snapshot(Library, String(note), context)) ?? emptyLibrary();
+	const dataOf = (note: number) => readLibrary(read, note, context);
 	return {
 		...(family === undefined ? {} : { family: { note: family, data: await dataOf(family) } }),
 		...(project === undefined ? {} : { project: { ...project, data: await dataOf(project.note) } }),

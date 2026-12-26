@@ -3,7 +3,6 @@
   "agent/answer-watch": ["notifications.devices"],
   "agent/connector-modes": ["approvals.modes", "connectors.catalog"],
   "agent/conversations-needs": ["notes.seen"],
-  "agent/forget": ["library.files", "notes.notebook", "notes.versions", "routines.definitions", "routines.latest-runs"],
   "agent/hand-over": ["notes.notebook", "notifications.devices", "routines.definitions"],
   "agent/leaving": [
     "approvals.modes",
@@ -23,7 +22,6 @@
   "agent/panel": ["approvals.allowances"],
   "agent/removal": ["cliquet-apps.accounts", "notes.notebook"],
   "agent/routines-needs": ["notes.notebook", "notifications.devices"],
-  "agent/startup": ["library.files"],
   "agent/subscriptions": [
     "approvals.allowances",
     "approvals.modes",

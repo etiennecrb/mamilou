@@ -3,7 +3,7 @@
 // only once the one before it is used up: a search that stops early reads no further.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, Page } from "@earendil-works/pi-durable";
+import type { Conversation, Cursor, EntryId, EntryQuery, EntryRecord, Page, Storage } from "@earendil-works/pi-durable";
 
 /** How many items a page takes. */
 const PAGE = 100;
@@ -52,4 +52,19 @@ export async function firstEntry(
 /** Entry `id` of `conversation`; `undefined` when it shows none by that id. */
 export function entryOf(conversation: Conversation, id: EntryId, context: Context): Promise<EntryRecord | undefined> {
 	return firstEntry(conversation, { minEntryId: id, maxEntryId: id }, context);
+}
+
+/**
+ * The keys of the documents of `kind` with a delta since their base, empty for a single document's: one that holds only
+ * its base keeps nothing older.
+ */
+export async function withDeltas(storage: Storage, kind: string, context: Context): Promise<string[]> {
+	const keys: string[] = [];
+	const query = { scope: { kind: "session" }, at: "current", kind } as const;
+	for await (const record of everyItem((cursor, limit) => storage.scanDocuments(query, limit, cursor, context))) {
+		if (((await storage.document(record.id, "current", context))?.deltasSinceBase ?? 0) > 0) {
+			keys.push(record.key ?? "");
+		}
+	}
+	return keys;
 }
