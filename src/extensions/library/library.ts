@@ -6,7 +6,7 @@
 //
 // Every conversation's prompt holds the family library's index, each file's path and what it is, and a conversation
 // reads one of its files only once the person allowed it there: a call of `library_request` waits on a card, and once
-// they say yes it lists the files they left ticked in the conversation's `conversations.files` (`library-tools.ts`). A
+// they say yes it lists the files they left ticked among the conversation's (`library-tools.ts`). A
 // conversation reads its project's files without asking (`library_open`), and nothing of another project's. The model
 // grants nothing by itself: a hostile page can at most make a card appear.
 //
@@ -27,8 +27,7 @@ import type { Language } from "../../shared/language.ts";
 import { cleanDescription } from "../../shared/sentence.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
 import { visible } from "../../shared/text.ts";
-import { Files, type LibraryDir, type RemovedFile, type StoredFile, workspacePath } from "../conversations/files.ts";
-import { forgetSource, type Note, type NotesData, type Source } from "../notes/note-model.ts";
+import type { LibraryNeeds } from "./library-needs.ts";
 
 export const LIBRARY_OPEN_TOOL = "library_open";
 export const LIBRARY_REQUEST_TOOL = "library_request";
@@ -50,6 +49,28 @@ const VERSIONS_MAX = 10;
 const INDEX_MAX = 100;
 /** How many files one request asks for at most. */
 export const REQUEST_MAX = 10;
+
+/**
+ * Who added something, and when: a conversation, or a person (`person`, their address) on a page. A deleted
+ * conversation is no longer named, nor the answer that handed the file over (`turn`).
+ */
+export type Source = { by: "chat" | "page"; at: number; conversation?: number; person?: string; turn?: string };
+
+/** Where a library's file is in a workspace: the family's in `library/`, the conversation's project's in `project/`. */
+export type LibraryDir = "library" | "project";
+
+/**
+ * A library's file as a conversation lists it, among its others: its current version as it was then, and the library
+ * and the file there it is.
+ */
+export type GivenFile = {
+	sha: string;
+	name: string;
+	size: number;
+	type: string;
+	origin: "library";
+	library: { note: number; file: number; dir: LibraryDir };
+};
 
 /** One version of a file: its bytes, by hash, and who added it when. Its `at` names it among the file's versions. */
 export type LibraryVersion = { sha: string; size: number; type: string; at: number; by: Source };
@@ -106,7 +127,7 @@ export function emptyLibrary(): LibraryData {
 export class LibraryError extends Error {}
 
 /** A file to add: stored already, its type from its bytes, its name cleaned. */
-type NewFile = { sha: string; name: string; size: number; type: string };
+export type NewFile = { sha: string; name: string; size: number; type: string };
 
 /**
  * What adding a file under a name the library has does: a new version of that file (the person said so, or the
@@ -279,46 +300,18 @@ export function libraryShas(data: LibraryData): string[] {
 	return data.files.flatMap((file) => [file.current.sha, ...file.versions.map((version) => version.sha)]);
 }
 
-/** The note whose library is the family's: Family. */
-export function familyNote(notes: NotesData): number | undefined {
-	return notes.notes.find((note) => note.special === "family")?.id;
-}
-
 /** A library's file as a conversation lists it once granted: its current version, at its path in `dir`. */
-export function grantOf(file: LibraryFile, note: number, dir: LibraryDir): StoredFile {
+export function grantOf(file: LibraryFile, note: number, dir: LibraryDir): GivenFile {
 	const { sha, size, type } = file.current;
 	return { sha, name: file.name, size, type, origin: "library", library: { note, file: file.id, dir } };
 }
 
-/** `list` with `grants` in it: each in place of the same library file's earlier listing, if it had one. */
-function withGrants(list: readonly StoredFile[], grants: readonly StoredFile[]): StoredFile[] {
-	const next = list.map((file) => ({ ...file }));
-	for (const grant of grants) {
-		const index = next.findIndex(
-			(file) =>
-				file.origin === "library" &&
-				file.library?.note === grant.library?.note &&
-				file.library?.file === grant.library?.file,
-		);
-		if (index === -1) {
-			next.push(grant);
-		} else {
-			next[index] = grant;
-		}
-	}
-	return next;
-}
+/** The library files a conversation lists, each as its library's note and its id there (`fileKey`). */
+export const givenIn = (files: readonly GivenFile[]): ReadonlySet<string> =>
+	new Set(files.map(({ library }) => fileKey(library.note, library.file)));
 
-/** The library files a conversation lists, by their library's note and file id. */
-export function grantedIn(files: readonly StoredFile[]): Map<string, StoredFile> {
-	const granted = new Map<string, StoredFile>();
-	for (const file of files) {
-		if (file.origin === "library" && file.library !== undefined) {
-			granted.set(`${file.library.note}/${file.library.file}`, file);
-		}
-	}
-	return granted;
-}
+/** What tells a library's file from every other's. */
+export const fileKey = (note: number, file: number) => `${note}/${file}`;
 
 /** A conversation's libraries: the family's, and its project's while that is one. */
 export type Libraries = {
@@ -437,46 +430,47 @@ export function requestedFiles(libraries: Libraries, args: unknown): { path: str
 }
 
 /** Whether `file` is from the library of a project other than `project`. */
-export function fromOtherProject(file: StoredFile, project: number | undefined): boolean {
-	return file.origin === "library" && file.library?.dir === "project" && file.library.note !== project;
-}
+const fromOtherProject = ({ library }: GivenFile, project: number | undefined): boolean =>
+	library.dir === "project" && library.note !== project;
 
 /** Whether conversation files `files` hold any of a project other than `project`, the one it is in. */
-export function holdsOtherProject(files: readonly StoredFile[], project: number | undefined): boolean {
+export function holdsOtherProject(files: readonly GivenFile[], project: number | undefined): boolean {
 	return files.some((file) => fromOtherProject(file, project));
 }
 
 /**
  * Inside a commit, take out of conversation `id`'s files those of a project it is no longer in, any but `project`: a
  * conversation shared or moved out of a private project must not carry its documents to its new readers, nor keep
- * another project's in its workspace's `project/`. Each leaves the workspace before the next command, as a file the
- * person deleted does.
+ * another project's in its workspace's `project/`.
  */
-export async function dropOtherProjects(tx: Tx, id: ConversationId, project: number | undefined): Promise<void> {
-	const doc = await tx.doc(Files, id);
-	if (!holdsOtherProject(doc.files, project)) {
-		return;
-	}
-	const leaving = doc.files.filter((file) => fromOtherProject(file, project));
-	const removed = leaving.map((file): RemovedFile => {
-		const path = workspacePath(file);
-		return { sha: file.sha, name: file.name, origin: file.origin, ...(path === undefined ? {} : { path }) };
-	});
-	doc.removed = [...(doc.removed ?? []).map((listed) => ({ ...listed })), ...removed];
-	doc.files = doc.files.filter((file) => !fromOtherProject(file, project)).map((file) => ({ ...file }));
-}
+export const dropOtherProjects = (
+	{ dropFiles }: Pick<LibraryNeeds, "dropFiles">,
+	tx: Tx,
+	id: ConversationId,
+	project: number | undefined,
+): Promise<void> => dropFiles(tx, id, (file) => fromOtherProject(file, project));
 
-/** Grant conversation `id` `files` inside a commit: listed in its `conversations.files`, so its workspace gets them. */
-export async function grantFiles(tx: Tx, id: ConversationId, files: readonly StoredFile[]): Promise<void> {
-	if (files.length === 0) {
-		return;
+/**
+ * Give conversation `id` `files` inside a commit, so its workspace gets them, but those of a project it is no longer
+ * in: shared or moved since its libraries were read, it left its project, whose files must not follow it. Returns the
+ * files given.
+ */
+export async function giveFiles(
+	{ projectOf, listFiles }: Pick<LibraryNeeds, "projectOf" | "listFiles">,
+	tx: Tx,
+	id: ConversationId,
+	files: readonly GivenFile[],
+): Promise<GivenFile[]> {
+	const project = await projectOf(tx, id);
+	const given = files.filter((file) => !fromOtherProject(file, project));
+	if (given.length > 0) {
+		await listFiles(tx, id, given);
 	}
-	const doc = await tx.doc(Files, id);
-	doc.files = withGrants(doc.files, files);
+	return given;
 }
 
 /** What `library_open` returns in its details for the panel: the files it opened. */
-export type LibraryOpenDetails = { files: StoredFile[] };
+export type LibraryOpenDetails = { files: GivenFile[] };
 
 /**
  * What a call of `library_request` keeps for its card: the paths it asks for that the library has, and, once it gave
@@ -515,14 +509,23 @@ export function grantedOf(details: unknown, choice: unknown): Granted | undefine
 	};
 }
 
+/** `source`, no longer naming its conversation, nor the answer in it, when it is one of `ids`: who and when stay. */
+function forgetSource(source: Source, ids: ReadonlySet<number>): Source {
+	if (source.conversation === undefined || !ids.has(source.conversation)) {
+		return source;
+	}
+	const { conversation: _, turn: __, ...rest } = source;
+	return rest;
+}
+
 /**
  * Forget conversations `ids` in every library (`forgetConversations` in `forget.ts`): a file's `added` and each of its
  * versions' `by` keep the person and the time, not the conversation. Each library this changes is stored whole, so no
- * older revision of it names them either. The libraries are the family's and the projects' of `notes`.
+ * older revision of it names them either. `libraries` are the family's and every project's, by their notes.
  */
-export async function forgetInLibraries(tx: Tx, notes: NotesData, ids: ReadonlySet<number>): Promise<void> {
-	for (const note of notes.notes.filter(hasLibrary)) {
-		const doc = await tx.doc(Library, String(note.id), null);
+export async function forgetInLibraries(tx: Tx, libraries: readonly number[], ids: ReadonlySet<number>): Promise<void> {
+	for (const note of libraries) {
+		const doc = await tx.doc(Library, String(note), null);
 		const files = changed(
 			plain(doc.files),
 			(file): LibraryFile => ({
@@ -561,23 +564,4 @@ export async function writeLibrary(tx: Tx, note: number, change: (data: LibraryD
 	if (next.erasures !== doc.erasures) {
 		markErased(doc);
 	}
-}
-
-/** Whether `note` has a library: Family, or a project's note. */
-function hasLibrary(note: Note): boolean {
-	return note.special === "family" || note.project === true;
-}
-
-/** Whether `note`, of those `notes` holds, has a library (`hasLibrary`). */
-export function ownsLibrary(notes: NotesData, note: number): boolean {
-	const found = notes.notes.find((candidate) => candidate.id === note);
-	return found !== undefined && hasLibrary(found);
-}
-
-/** The notes whose library a page may change: Family's, and a project's, of those `notes` holds. */
-export function libraryNote(notes: NotesData, note: number): number {
-	if (!ownsLibrary(notes, note)) {
-		throw new LibraryError("There is no such library.");
-	}
-	return note;
 }

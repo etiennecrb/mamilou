@@ -5,11 +5,12 @@
 
 import type { ConversationId, EntryRecord } from "@earendil-works/pi-durable";
 import type { Child } from "hono/jsx";
+import type { PanelContext } from "../agent/panel.ts";
 import type { ToolLabels } from "../agent/tool-labels.ts";
 import { ARTIFACT_TOOL, artifactOf, assetsOf, removedKey, type StoredFile } from "../extensions/conversations/files.ts";
 import { MESSAGE, type MessageData } from "../extensions/conversations/message-model.ts";
 import { failedCalls, firstMessage } from "../extensions/conversations/steps.ts";
-import type { LibraryContext, PanelContext } from "../extensions/library/librarian.ts";
+import type { LibraryContext } from "../extensions/library/librarian.ts";
 import {
 	NOTE_EDIT_TOOL,
 	NOTE_OPEN_TOOL,

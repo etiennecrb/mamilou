@@ -98,8 +98,10 @@ import {
 import { appExtensions } from "./extensions.ts";
 import { forgetAtStart } from "./forget.ts";
 import { handOver } from "./hand-over.ts";
+import { collectIntoProject, dropOtherProjects, libraryNeeds } from "./library-needs.ts";
 import { emptyTrash, notebook } from "./notebook.ts";
 import { detailsOf, openCards } from "./open-cards.ts";
+import { type PanelContext, panels } from "./panel.ts";
 import { type PersonRemovals, removals } from "./removal.ts";
 import { routinesNeeds } from "./routines-needs.ts";
 import { conversationTexts, find, type SearchResults, type SearchSources } from "./search.ts";
@@ -216,6 +218,15 @@ export async function openAgent(
 	// The clocks of the routines, in the same conversation (`routine-clock.ts`). What a run does (`runs`) is made once the
 	// Harness is open, before a clock can wake.
 	const Clock = routineClocks(forRoutines, () => runs);
+	// What the library asks of the rest (`library-needs.ts`), some of it open only after the Harness is.
+	const forLibrary = libraryNeeds({
+		later: {
+			uploads: () => sentFiles,
+			connectors: () => keeper,
+			reading: () => sandbox?.worker(),
+			charge: () => costs.charge("description"),
+		},
+	});
 	// What the ledger and its limits ask of the rest (`usage-needs.ts`), some of it open only after the Harness is.
 	const forUsage = usageNeeds({
 		owner: config.ownerEmail,
@@ -231,6 +242,7 @@ export async function openAgent(
 		skills: offered,
 		routines: forRoutines,
 		routineTasks: Clock.tasks,
+		library: forLibrary,
 		usage: forUsage,
 		later: {
 			connectors: () => host.any(),
@@ -276,7 +288,7 @@ export async function openAgent(
 	const calendar = { client: () => host.calendar(), timeZone: config.timeZone };
 	const rules: ApprovalsNeeds["rules"] = {
 		...calendarApprovals(calendar),
-		...libraryApprovals(() => harness),
+		...libraryApprovals(forLibrary, () => harness),
 		...routineApprovals(forRoutines, () => harness),
 	};
 	const host = connectorHost({
@@ -552,11 +564,8 @@ export async function openAgent(
 	});
 
 	// The files sent ahead of their message (`uploads.ts`).
-	const { describeUpload, refusalOf, upload } = uploads({
-		store,
-		computer,
-		modelOf: (entry) => entryOf(built, entry).model,
-	});
+	const sentFiles = uploads({ store, computer, modelOf: (entry) => entryOf(built, entry).model });
+	const { describeUpload, refusalOf, upload } = sentFiles;
 	// What a person's messages and decisions become, and the watch on each answer (`messaging.ts`).
 	const messages = messenger({
 		harness,
@@ -574,6 +583,7 @@ export async function openAgent(
 		notifications,
 		cards,
 		questionWaiting,
+		collect: collectIntoProject,
 		conversations: {
 			threadOf,
 			titleOf,
@@ -597,12 +607,13 @@ export async function openAgent(
 		charge: costs.chargeService,
 	});
 	// What a person does with the libraries (`librarian.ts`).
-	const libraries = librarian({
+	const libraries = librarian({ harness, store, extension: library }, forLibrary);
+	// What a conversation's panel shows beside its transcript (`panel.ts`).
+	const panelOf = panels({
 		harness,
-		store,
-		extensions: { library },
-		select: keeper.select,
-		conversations: { threadOf, readThread, describeUpload },
+		readThread,
+		librariesOf: forLibrary.librariesOf,
+		shownIn: libraries.shownIn,
 	});
 	// A new chat's conversation, opened with its first message (`new-chats.ts`).
 	const { start } = newChats({
@@ -683,22 +694,14 @@ export async function openAgent(
 		owner: config.ownerEmail,
 		limitOn,
 		sendMessage,
+		dropOtherProjects,
 	});
 	// The files each conversation lists, for the people who read it (`conversation-files.ts`).
 	const filesOf = conversationFiles({ harness, store, threadOf });
 	// The sidebar's list, as each person sees it (`chat-list.ts`).
 	const chats = chatList({ harness, conversations: reads, waitsOnAnswer: cards.rests });
-	// Library files described in the background (`describing.ts`). Its notes each have a library.
-	const descriptions = describer({
-		harness,
-		store,
-		models,
-		model: light,
-		reading: () => sandbox?.worker(),
-		libraries: async () => (await readNotes(harness, BACKGROUND_CONTEXT)).notes.map((note) => note.id),
-		signal: closing.signal,
-		charge: costs.charge("description"),
-	});
+	// Library files described in the background (`describing.ts`).
+	const descriptions = describer({ harness, store, models, model: light, signal: closing.signal }, forLibrary);
 	// What a person does with notes and projects on the pages (`notebook.ts`).
 	const notebooks = notebook({
 		harness,
@@ -795,14 +798,16 @@ export async function openAgent(
 			/** Their routines and the family's (`routine-changes.ts`). */
 			routines: routines.of(person),
 			/** The libraries they read (`librarian.ts`). */
-			library: libraries.of(person, visibleNotes, by),
+			library: libraries.of(person, by),
+			/** What the panel of conversation `id` shows beside it; NotYours for one they do not read. */
+			panel: (id: ConversationId): Promise<PanelContext> => panelOf(id, person),
 			/**
 			 * What the global search finds of what they read (`search.ts`): their conversations, archived ones too, the
 			 * notes, routines, libraries and apps they reach, and the page's actions.
 			 */
 			async search(query: string, language: Language): Promise<SearchResults> {
 				const notes = await visibleNotes();
-				const library = libraries.of(person, visibleNotes, by);
+				const library = libraries.of(person, by);
 				const libraryNotes = notes.notes.filter(
 					(note) => note.special === "family" || projectNote(notes, note.id) !== undefined,
 				);

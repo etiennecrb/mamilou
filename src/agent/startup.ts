@@ -10,13 +10,7 @@ import { Files } from "../extensions/conversations/files.ts";
 import type { modelChoices } from "../extensions/conversations/model-choice.ts";
 import { Thread } from "../extensions/conversations/threads.ts";
 import type { jobClocks } from "../extensions/jobs/clocks.ts";
-import {
-	dropOtherProjects,
-	emptyLibrary,
-	holdsOtherProject,
-	Library,
-	libraryShas,
-} from "../extensions/library/library.ts";
+import { emptyLibrary, holdsOtherProject, Library, libraryShas } from "../extensions/library/library.ts";
 import { readNotes } from "../extensions/notes/notes.ts";
 import { People } from "../extensions/people/people.ts";
 import { type Sandbox, type SandboxOptions, sandboxForgotten } from "../extensions/sandbox/sandbox.ts";
@@ -26,6 +20,7 @@ import { type Skill, sandboxFiles } from "../extensions/skills/skills.ts";
 import type { Ledger } from "../extensions/usage/usage.ts";
 import type { FileStore } from "../shared/file-store.ts";
 import { everyItem } from "../shared/scan.ts";
+import { dropOtherProjects, givenAmong } from "./library-needs.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -129,7 +124,7 @@ export async function readyConversations(deps: ConversationsAtStart): Promise<Se
 		// A conversation that left a project before leaving took its files with it (`dropOtherProjects`) loses them now.
 		const files = (await harness.snapshot(Files, id, context))?.files ?? [];
 		const project = (await harness.snapshot(Thread, id, context))?.project;
-		if (holdsOtherProject(files, project)) {
+		if (holdsOtherProject(givenAmong(files), project)) {
 			await harness.commit((tx) => dropOtherProjects(tx, id, project), context);
 		}
 		for (const file of files) {

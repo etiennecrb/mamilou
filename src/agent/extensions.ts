@@ -5,13 +5,13 @@
 import { createRegistry, type Extension } from "@earendil-works/pi-durable";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
-import { allowed } from "../extensions/approvals/gate.ts";
 import { appsExtension } from "../extensions/cliquet-apps/apps-prompt.ts";
 import { APPS_EXTENSION, FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
 import { conversationSearchExtension } from "../extensions/conversations/conversation-search.ts";
 import { ASSETS_DIR, keepAsset } from "../extensions/conversations/files.ts";
 import { audienceOf, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { commonsExtension } from "../extensions/images/commons.ts";
+import type { LibraryNeeds } from "../extensions/library/library-needs.ts";
 import { libraryExtension } from "../extensions/library/library-tools.ts";
 import { mapExtension } from "../extensions/maps/map.ts";
 import { notesExtension } from "../extensions/notes/note-tools.ts";
@@ -46,6 +46,8 @@ type AppExtensionsDeps = {
 	routines: RoutinesNeeds;
 	/** The tasks of the routines' clocks and runs (`routine-clock.ts`). */
 	routineTasks: Extension["tasks"];
+	/** What the library needs (`library-needs.ts`). */
+	library: LibraryNeeds;
 	/** What the family's limits need (`usage-needs.ts`). */
 	usage: UsageNeeds;
 	/** What the extensions read once the Harness is open: when a prompt is built, or a tool runs. */
@@ -131,7 +133,7 @@ export function appExtensions(deps: AppExtensionsDeps) {
 		tail.push(install(workspaceExtension(workspaceNeeds(store))));
 		// The libraries are read in the sandbox, so they exist only with one (`library.ts`); a chat started without the
 		// library removes this extension from its agent.
-		library = install(libraryExtension({ allowed }));
+		library = install(libraryExtension(deps.library));
 		tail.push(library);
 	}
 	if (skills.length > 0) {

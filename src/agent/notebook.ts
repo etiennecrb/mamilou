@@ -7,8 +7,7 @@ import { type Conversations, NotYours } from "../extensions/conversations/conver
 import { Files } from "../extensions/conversations/files.ts";
 import { forEachThread, Thread, versionsOf } from "../extensions/conversations/threads.ts";
 import { wholeView } from "../extensions/conversations/transcript.ts";
-import { dropOtherProjects, eraseLibrary } from "../extensions/library/library.ts";
-import { collectIntoProject } from "../extensions/library/library-tools.ts";
+import { eraseLibrary } from "../extensions/library/library.ts";
 import type { EditRevisions, NotesData, Source } from "../extensions/notes/note-model.ts";
 import { NoteError } from "../extensions/notes/note-names.ts";
 import { notebook as ownNotebook } from "../extensions/notes/notebook.ts";
@@ -25,6 +24,7 @@ import {
 } from "../extensions/notes/notes.ts";
 import { giveRoutinesOf } from "../extensions/routines/routine-changes.ts";
 import type { Language } from "../shared/language.ts";
+import { collectIntoProject, dropOtherProjects } from "./library-needs.ts";
 import { notesNeeds } from "./notes-needs.ts";
 import { isShared } from "./routines-needs.ts";
 

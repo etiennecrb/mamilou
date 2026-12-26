@@ -73,13 +73,7 @@
   ],
   "conversations/framing": ["agent/tools", "notes/note-changes", "notes/note-model", "notes/notes", "people/people"],
   "conversations/message-model": ["cliquet-apps/apps-model"],
-  "conversations/messaging": [
-    "agent/answer-watch",
-    "library/library-tools",
-    "notes/note-changes",
-    "notifications/push",
-    "usage/charging"
-  ],
+  "conversations/messaging": ["agent/answer-watch", "notes/note-changes", "notifications/push", "usage/charging"],
   "conversations/new-chats": ["connectors/connectors", "library/librarian", "notes/notes"],
   "conversations/recap": ["agent/tools", "usage/charging"],
   "conversations/said": ["calendar/calendar-model", "cliquet-apps/apps-model", "questions/ask", "routines/routines"],
@@ -93,16 +87,6 @@
     "questions/ask",
     "routines/routines"
   ],
-  "conversations/thread-actions": ["agent/forget", "library/library", "notes/notes"],
-  "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"],
-  "library/librarian": [
-    "connectors/connector-model",
-    "connectors/connectors",
-    "conversations/files",
-    "conversations/threads",
-    "notes/note-model",
-    "notes/notes"
-  ],
-  "library/library": ["conversations/files", "notes/note-model"],
-  "library/library-tools": ["conversations/files", "conversations/threads", "notes/note-model", "notes/notes"]
+  "conversations/thread-actions": ["agent/forget", "notes/notes"],
+  "conversations/threads": ["config", "notes/note-model", "people/people", "routines/routines"]
 }

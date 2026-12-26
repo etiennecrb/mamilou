@@ -71,7 +71,7 @@ test("a person's conversations and notes are theirs until they share them, and a
 		// Nor does any other change by id reach it, whatever a route lets through.
 		await assert.rejects(marie.rename(id, "Mine now"), NotYours);
 		await assert.rejects(marie.changeThread(id, "pin"), NotYours);
-		await assert.rejects(marie.library.context(id), NotYours);
+		await assert.rejects(marie.panel(id), NotYours);
 		// The sidebar's foot says who is signed in.
 		const page = await (await app.fetch(from("marie", "/"))).text();
 		assert.match(

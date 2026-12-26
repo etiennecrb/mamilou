@@ -31,6 +31,7 @@ import { forgetInRoutines, RoutineRuns, Routines } from "../extensions/routines/
 import { forgetInSandbox } from "../extensions/sandbox/sandbox.ts";
 import { everyItem } from "../shared/scan.ts";
 import { markErased } from "../shared/stored.ts";
+import { librariesIn } from "./library-needs.ts";
 
 /**
  * Forget conversations `ids` in the notes, the libraries, the routines and their runs. Runs in the commit that marks
@@ -42,7 +43,8 @@ export async function forgetConversations(tx: Tx, ids: readonly number[]): Promi
 		return;
 	}
 	const forgotten = new Set(ids);
-	await forgetInLibraries(tx, await forgetInNotes(tx, forgotten), forgotten);
+	const notes = await forgetInNotes(tx, forgotten);
+	await forgetInLibraries(tx, librariesIn(notes), forgotten);
 	await forgetInRoutines(tx, forgotten);
 }
 

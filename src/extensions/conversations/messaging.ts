@@ -18,11 +18,10 @@ import {
 import { answerWatch, steerRequest } from "../../agent/answer-watch.ts";
 import type { FileStore } from "../../shared/file-store.ts";
 import type { Language } from "../../shared/language.ts";
-import { collectIntoProject } from "../library/library-tools.ts";
 import type { NoteChange } from "../notes/note-changes.ts";
 import type { notifier } from "../notifications/push.ts";
 import type { Charger } from "../usage/charging.ts";
-import { addUploads, BadFile, Files, type Upload } from "./files.ts";
+import { addUploads, BadFile, Files, type StoredFile, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { MESSAGE, type MessageData, type ModelSwitch, type NoteChangeShown } from "./message-model.ts";
 import { recaps } from "./recap.ts";
@@ -86,6 +85,17 @@ type MessengerDeps = {
 	cards: Parameters<typeof answerWatch>[0]["cards"];
 	/** The first question a turn waits on, for the same (`answer-watch.ts`). */
 	questionWaiting: Parameters<typeof answerWatch>[0]["questionWaiting"];
+	/**
+	 * Inside the commit that lists `files` in conversation `id`, keep them for its project's other conversations too,
+	 * described in `language`; nothing for a conversation in no project.
+	 */
+	collect(
+		tx: Tx,
+		id: ConversationId,
+		files: readonly StoredFile[],
+		by: Awaited<ReturnType<typeof chatSource>>,
+		language: Language,
+	): Promise<unknown>;
 	conversations: {
 		threadOf(id: ConversationId): Promise<ThreadState>;
 		/** What conversation `id` is called in the lists, in no language: `undefined` before its first message. */
@@ -265,7 +275,7 @@ export function messenger(deps: MessengerDeps) {
 						if (computer) {
 							// Without the conversation once it was deleted, as when this commits just after the deletion.
 							const by = await chatSource(tx, conversation.id, { at: now(), person });
-							await collectIntoProject(tx, conversation.id, added, by, language);
+							await deps.collect(tx, conversation.id, added, by, language);
 						}
 						return added;
 					}, context);

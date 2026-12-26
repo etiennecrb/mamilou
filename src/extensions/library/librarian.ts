@@ -12,28 +12,22 @@ import {
 import { cleanName } from "../../shared/file-names.ts";
 import { type FileStore, isSha } from "../../shared/file-store.ts";
 import type { Language } from "../../shared/language.ts";
-import { Allowed } from "../connectors/connector-model.ts";
-import type { Connectors } from "../connectors/connectors.ts";
-import { BadFile, Files, removedKey, type StoredFile, type Upload } from "../conversations/files.ts";
-import { readable, type ThreadState } from "../conversations/threads.ts";
-import type { NotesData, Source } from "../notes/note-model.ts";
-import { readNotes } from "../notes/notes.ts";
 import {
 	type AddMode,
 	addToLibrary,
 	emptyLibrary,
-	familyNote,
+	type GivenFile,
 	Library,
 	type LibraryData,
 	LibraryError,
-	libraryNote,
-	ownsLibrary,
 	removeFromLibrary,
 	restoreLibraryVersion,
+	type Source,
 	setDescription,
 	takesLibraryAway,
 	writeLibrary,
 } from "./library.ts";
+import type { LibraryNeeds } from "./library-needs.ts";
 import { librariesOf } from "./library-tools.ts";
 
 const context = BACKGROUND_CONTEXT;
@@ -45,50 +39,29 @@ const context = BACKGROUND_CONTEXT;
 export type LibraryContext = {
 	family: { note: number; data: LibraryData };
 	/** The library files the conversation lists: those the person allowed, and its project's it opened. */
-	granted: StoredFile[];
+	granted: GivenFile[];
 	/** Whether the conversation reads the library: a chat started without it has none. */
 	access: boolean;
 };
 
-/**
- * What a conversation's panel shows beside its transcript: its project, with a sandbox its libraries, the files the
- * person deleted, by `removedKey`, which the transcript shows as deleted too, and the tools allowed there.
- */
-export type PanelContext = {
-	project?: { note: number; title: string };
-	library?: LibraryContext;
-	removed: readonly string[];
-	/** The tools on Ask a person allowed for the rest of the conversation, by name (`modes.ts`), to take back. */
-	allowed?: readonly string[];
-};
-
-/** What the librarian works with: the open Harness, the stored files, and what the agent does in any conversation. */
+/** What the librarian works with: the open Harness and the stored files. */
 type LibrarianDeps = {
 	harness: Harness;
 	store: FileStore;
 	/** The library's extension, none without a sandbox. */
-	extensions: { library: Extension | undefined };
-	/**
-	 * Give a conversation extensions or take them away inside a commit, keeping its other choices: the extension
-	 * of a routine's run until it settles, and the connectors it has off.
-	 */
-	select: Connectors["select"];
-	conversations: {
-		threadOf(id: ConversationId): Promise<ThreadState>;
-		/** Thread `id`, which `person` reads; NotYours when they do not. */
-		readThread(id: ConversationId, person: string): Promise<ThreadState>;
-		/** A stored file named for a message or a library; BadFile when it is not stored. */
-		describeUpload(named: { sha: string; name: string }): Promise<Upload>;
-	};
+	extension: Extension | undefined;
 };
 
-export function librarian(deps: LibrarianDeps) {
-	const { harness, store, extensions, select } = deps;
-	const { threadOf, readThread, describeUpload } = deps.conversations;
-
+export function librarian(
+	{ harness, store, extension }: LibrarianDeps,
+	needs: Pick<
+		LibraryNeeds,
+		"librariesOf" | "readsLibrary" | "familyLibrary" | "filesOf" | "fileIn" | "uploaded" | "select"
+	>,
+) {
 	/** Whether conversation `id` reads the library: it does, unless it was started without it, or there is no sandbox. */
 	async function libraryAccess(id: ConversationId): Promise<boolean> {
-		if (extensions.library === undefined) {
+		if (extension === undefined) {
 			return false;
 		}
 		return !takesLibraryAway((await harness.snapshot(AgentDoc, id, context))?.extensions);
@@ -99,25 +72,42 @@ export function librarian(deps: LibrarianDeps) {
 	 * index and the model no library tool. Nothing without a sandbox.
 	 */
 	async function setLibraryAccess(conversation: Conversation, on: boolean): Promise<void> {
-		const library = extensions.library;
-		if (library === undefined) {
+		if (extension === undefined) {
 			return;
 		}
-		await harness.commit((tx) => select(tx, conversation.id, new Map([[library, on]])), context);
+		await harness.commit((tx) => needs.select(tx, conversation.id, extension, on), context);
 	}
 
 	return {
 		/** Give a conversation the library, or take it away. */
 		setAccess: setLibraryAccess,
 		/**
+		 * What the panel of conversation `id` shows of its libraries, to someone who reads it, which the app checks: the
+		 * family's, the files it was granted, and whether it reads them. `undefined` without a sandbox.
+		 */
+		async shownIn(id: ConversationId): Promise<LibraryContext | undefined> {
+			const { family } = await librariesOf(needs, harness, id, context);
+			return extension === undefined || family === undefined
+				? undefined
+				: { family, granted: await needs.filesOf(harness, id, context), access: await libraryAccess(id) };
+		},
+		/**
 		 * What `person` does with the libraries they read: the family's, which everyone fills on the Documents page and
 		 * from a conversation's files, their projects' and the family's projects', which their conversations fill. Each
 		 * change throws a LibraryError, with the reason to show, when it cannot be made, as for a library they do not read.
 		 */
-		of(person: string, visibleNotes: () => Promise<NotesData>, by: () => Source) {
+		of(person: string, by: () => Source) {
+			const reads = (note: number) => needs.readsLibrary(harness, person, note, context);
+			/** Library `note`, which they read, or a LibraryError. */
+			async function theirs(note: number): Promise<number> {
+				if (!(await reads(note))) {
+					throw new LibraryError("There is no such library.");
+				}
+				return note;
+			}
 			return {
 				async read(note: number): Promise<LibraryData> {
-					const id = libraryNote(await visibleNotes(), note);
+					const id = await theirs(note);
 					return (await harness.snapshot(Library, String(id), context)) ?? emptyLibrary();
 				},
 				/**
@@ -125,10 +115,11 @@ export function librarian(deps: LibrarianDeps) {
 				 * file, the earlier one kept to restore. That is how a file is replaced, with no button of its own.
 				 */
 				async upload(note: number, named: { sha: string; name: string }, language: Language): Promise<void> {
-					const id = libraryNote(await visibleNotes(), note);
-					const file = await describeUpload(named).catch((error: unknown) => {
-						throw error instanceof BadFile ? new LibraryError("the file is not stored any more: add it again.") : error;
-					});
+					const id = await theirs(note);
+					const file = await needs.uploaded(named);
+					if (file === undefined) {
+						throw new LibraryError("the file is not stored any more: add it again.");
+					}
 					await harness.commit(
 						(tx) => writeLibrary(tx, id, (data) => addToLibrary(data, file, by(), "version", language).data),
 						context,
@@ -146,12 +137,8 @@ export function librarian(deps: LibrarianDeps) {
 					mode: AddMode,
 					language: Language,
 				): Promise<void> {
-					const id = libraryNote(await visibleNotes(), note);
-					const listed = readable(await threadOf(conversation), person)
-						? (await harness.snapshot(Files, conversation, context))?.files.find(
-								(file) => file.sha === sha && file.name === name,
-							)
-						: undefined;
+					const id = await theirs(note);
+					const listed = await needs.fileIn(harness, person, conversation, { sha, name }, context);
 					if (listed === undefined) {
 						throw new LibraryError("The conversation has no such file.");
 					}
@@ -163,18 +150,18 @@ export function librarian(deps: LibrarianDeps) {
 				},
 				/** Their description of a file, which Mamilou then tidies; empty, Mamilou writes one. */
 				async describe(note: number, file: number, text: string, language: Language): Promise<void> {
-					const id = libraryNote(await visibleNotes(), note);
+					const id = await theirs(note);
 					await harness.commit(
 						(tx) => writeLibrary(tx, id, (data) => setDescription(data, file, text, language)),
 						context,
 					);
 				},
 				async remove(note: number, file: number): Promise<void> {
-					const id = libraryNote(await visibleNotes(), note);
+					const id = await theirs(note);
 					await harness.commit((tx) => writeLibrary(tx, id, (data) => removeFromLibrary(data, file)), context);
 				},
 				async restore(note: number, file: number, at: number): Promise<void> {
-					const id = libraryNote(await visibleNotes(), note);
+					const id = await theirs(note);
 					await harness.commit(
 						(tx) => writeLibrary(tx, id, (data) => restoreLibraryVersion(data, file, at, by())),
 						context,
@@ -189,7 +176,7 @@ export function librarian(deps: LibrarianDeps) {
 					file: number,
 					sha: string,
 				): Promise<{ sha: string; name: string; size: number; type: string } | undefined> {
-					if (!isSha(sha) || !ownsLibrary(await visibleNotes(), note)) {
+					if (!isSha(sha) || !(await reads(note))) {
 						return undefined;
 					}
 					const data = (await harness.snapshot(Library, String(note), context)) ?? emptyLibrary();
@@ -200,33 +187,9 @@ export function librarian(deps: LibrarianDeps) {
 					}
 					return { sha, name: found.name, size: version.size, type: version.type };
 				},
-				/**
-				 * What conversation `id`'s panel shows beside it, one they read: its project, with a sandbox the family's
-				 * library, the files it was granted, and whether it reads them, and the files deleted from it.
-				 */
-				async context(id: ConversationId): Promise<PanelContext> {
-					await readThread(id, person);
-					const libraries = await librariesOf(harness, id, context);
-					const project =
-						libraries.project === undefined
-							? undefined
-							: { note: libraries.project.note, title: libraries.project.title };
-					const files = await harness.snapshot(Files, id, context);
-					const removed = (files?.removed ?? []).map(removedKey);
-					const allowed = Object.keys((await harness.snapshot(Allowed, id, context))?.tools ?? {});
-					if (extensions.library === undefined || libraries.family === undefined) {
-						return { project, removed, allowed };
-					}
-					const library: LibraryContext = {
-						family: libraries.family,
-						granted: (files?.files ?? []).filter((file) => file.origin === "library"),
-						access: await libraryAccess(id),
-					};
-					return { project, library, removed, allowed };
-				},
 				/** Give the conversation the library, or take it away. */
 				setAccess: setLibraryAccess,
-				family: async () => familyNote(await readNotes(harness, context)),
+				family: () => needs.familyLibrary(harness, context),
 			};
 		},
 	};
