@@ -2709,7 +2709,7 @@ async function checkTurning({ context, base, path, name, at, check }) {
 		}, visible);
 	/** Where things are, once the page has looked for the last time (`SETTLED_MS`, app/viewport.js). */
 	const settled = async () => {
-		await page.waitForTimeout(1200);
+		await page.waitForTimeout(2300);
 		return page.evaluate(() => {
 			const { top, bottom } = document.body.getBoundingClientRect();
 			const composer = Math.round(document.getElementById("composer").getBoundingClientRect().bottom);
@@ -2748,8 +2748,10 @@ async function checkTurning({ context, base, path, name, at, check }) {
 	turned.tapped = await settled();
 	await press(page.locator("#thread-actions button[aria-haspopup]"));
 	await page.waitForTimeout(400);
-	const menu = await page.evaluate(() => {
+	// Where it comes to rest: on a busy machine, it may still be rising.
+	const menu = await page.evaluate(async () => {
 		const popover = document.querySelector("#thread-actions [data-popover]");
+		await Promise.allSettled(popover.getAnimations().map((animation) => animation.finished));
 		return { sheet: popover.matches(":popover-open"), bottom: Math.round(popover.getBoundingClientRect().bottom) };
 	});
 	await page.keyboard.press("Escape");
@@ -2771,6 +2773,95 @@ async function checkTurning({ context, base, path, name, at, check }) {
 			[tapped, typing, stillTyping].every((now) => now.keyboard && now.composer <= now.bottom) &&
 			[tapped, typing, stillTyping].map((now) => now.bottom).join() === "343,400,400",
 		JSON.stringify({ before, turned, menu, tapped, typing, stillTyping }),
+	);
+}
+
+/**
+ * Turned on its side and back, the app on an iPhone's home screen can have its whole page left lower than its place, by
+ * the height of the status bar, until WebKit lays it out anew: the page has it do so by writing its viewport again, a few
+ * times at most, and never moves itself after the place WebKit tells, which would take its header off the screen. Until
+ * then it ends where the screen does, above a keyboard too. No browser here does it: a stand-in tells the place, and the
+ * right one again once the viewport was written.
+ */
+async function checkMisplaced({ context, base, path, name, at, check }) {
+	at("a page left lower than its place");
+	const page = await open(context, `${base}${path}`, (tab) =>
+		tab.addInitScript(() => {
+			Object.defineProperty(navigator, "standalone", { value: true });
+			for (const [key, said] of [
+				["offsetTop", "placeSays"],
+				["height", "heightSays"],
+			]) {
+				const { get } = Object.getOwnPropertyDescriptor(VisualViewport.prototype, key);
+				Object.defineProperty(visualViewport, key, { get: () => window[said] ?? get.call(visualViewport) });
+			}
+			addEventListener("DOMContentLoaded", () => {
+				const tag = document.querySelector('meta[name="viewport"]');
+				const { content } = tag;
+				window.rewrites = 0;
+				new MutationObserver(() => {
+					if (tag.content === content) {
+						window.rewrites += 1;
+						if (window.curable) {
+							window.placeSays = undefined;
+							visualViewport.dispatchEvent(new Event("scroll"));
+						}
+					}
+				}).observe(tag, { attributeFilter: ["content"] });
+			});
+		}),
+	);
+	const upright = page.viewportSize();
+	const viewport = await page.getAttribute('meta[name="viewport"]', "content");
+	await page.evaluate(() => document.activeElement?.blur());
+	const seen = {};
+	for (const [state, place, curable] of [
+		["fine", undefined, true],
+		["above", -62, true],
+		["below", 62, true],
+		["stuck", -62, false],
+	]) {
+		await page.setViewportSize({ width: upright.height, height: upright.width });
+		await page.waitForTimeout(100);
+		await page.evaluate(
+			(told) => {
+				Object.assign(window, { rewrites: 0, curable: told.curable, placeSays: told.place });
+				dispatchEvent(new Event("orientationchange"));
+			},
+			{ place, curable },
+		);
+		await page.setViewportSize(upright);
+		// Past the last look (`SETTLED_MS`, app/viewport.js).
+		await page.waitForTimeout(2300);
+		seen[state] = await page.evaluate(() => {
+			const { top, bottom } = document.body.getBoundingClientRect();
+			const { content } = document.querySelector('meta[name="viewport"]');
+			return { top, bottom, content, rewrites: window.rewrites, cured: window.placeSays === undefined };
+		});
+	}
+	// A keyboard that is up is left alone.
+	await page.focus("#composer textarea[name=text]");
+	const typing = await page.evaluate(async () => {
+		Object.assign(window, { rewrites: 0, placeSays: -62, heightSays: 400 });
+		dispatchEvent(new Event("orientationchange"));
+		await new Promise((resolve) => setTimeout(resolve, 2300));
+		const { top, bottom } = document.body.getBoundingClientRect();
+		return { top, bottom, rewrites: window.rewrites };
+	});
+	await page.close();
+	const { fine, above, below, stuck } = seen;
+	check(
+		`${name}: a page the phone left lower than its place is laid out again, by its viewport`,
+		Object.values(seen).every((now) => now.top === 0 && now.content === viewport) &&
+			[fine, above, below].every((now) => now.bottom === upright.height) &&
+			fine.rewrites === 0 &&
+			[above, below].every((now) => now.cured && now.rewrites === 1) &&
+			stuck.rewrites === 3 &&
+			stuck.bottom === upright.height - 62 &&
+			typing.top === 0 &&
+			typing.bottom === 400 - 62 &&
+			typing.rewrites === 0,
+		JSON.stringify({ ...seen, typing }),
 	);
 }
 
@@ -3660,6 +3751,7 @@ async function sweep(
 	if (narrow) {
 		await checkBack({ context: unworked, base, path: withLength, name, at, check });
 		await checkTurning({ context: unworked, base, path: withLength, name, at, check });
+		await checkMisplaced({ context: unworked, base, path: withLength, name, at, check });
 		// In turns: the page goes from the thread it deletes to the next one, which another context may be deleting.
 		await withApp(context, () => checkDeleting({ context: unworked, base, name, at, check }));
 	}
