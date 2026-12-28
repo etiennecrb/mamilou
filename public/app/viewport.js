@@ -33,9 +33,12 @@ function tell(name, value) {
 	}
 }
 
+/** Whether WebKit had the page out of its place, when it was last fitted. */
+let misplaced = false;
+
 /** Fits the page to what shows of it, then says so, as `viewport:fitted`, for what is placed from there. */
 function fitViewport() {
-	const { scale, height, offsetTop } = visible;
+	const { scale, height, offsetTop, pageTop } = visible;
 	const whole = root.clientHeight;
 	// A keyboard takes a good part of the page; a browser toolbar showing or hiding never does. In the app on an iPhone's
 	// home screen, once a keyboard was used and the phone turned, WebKit goes on telling a height that short with none
@@ -43,10 +46,20 @@ function fitViewport() {
 	// which may have one: there a keyboard comes for nothing else, where Safari has one of its own to find in the page.
 	const short = height < whole * 0.8;
 	const field = document.activeElement;
-	const wrong = standalone && short && !isTyping(field) && !(field instanceof HTMLIFrameElement);
-	const covered = !wrong && Math.abs(scale - 1) <= 0.01 && (Math.abs(height - whole) >= 1 || offsetTop > 0);
-	tell("--viewport-height", covered ? `${height}px` : undefined);
-	tell("--viewport-top", covered ? `${offsetTop}px` : undefined);
+	const idle = standalone && !isTyping(field) && !(field instanceof HTMLIFrameElement);
+	const zoomed = Math.abs(scale - 1) > 0.01;
+	// Nor does what is visible ever stick out of the page: it does once WebKit misplaced the page (`layOutAgain`). Moving
+	// the page after it takes its header off the screen, so it stays where it is, and only ends where the screen does.
+	const above = Math.min(offsetTop, pageTop) <= -1;
+	const below = idle && offsetTop >= 1 && offsetTop + height >= whole + 1;
+	// With a keyboard up, laying the page out again would only disturb it.
+	misplaced = standalone && !zoomed && (above || below) && (idle || !short);
+	const wrong = idle && (short || below);
+	const top = Math.max(offsetTop, 0);
+	const left = height + Math.min(offsetTop, 0);
+	const covered = !(wrong || zoomed) && (Math.abs(left - whole) >= 1 || top > 0);
+	tell("--viewport-height", covered ? `${left}px` : undefined);
+	tell("--viewport-top", covered ? `${top}px` : undefined);
 	// The home page's composer moves down above the keyboard.
 	root.toggleAttribute("data-keyboard", covered && short);
 	say("viewport:fitted", document);
@@ -56,14 +69,46 @@ function fitViewport() {
 // still have the size or the place it had before, and the page would keep them. A keyboard on its way out may send its
 // last event before the field lets go of the focus, too, and one that comes up to the height already told sends none.
 // So the page looks again once any of these has surely ended.
-const SETTLED_MS = [400, 1000];
+const SETTLED_MS = [400, 1000, 2000];
 let looks = [];
 
 function lookAgain() {
 	for (const look of looks) {
 		clearTimeout(look);
 	}
-	looks = SETTLED_MS.map((delay) => setTimeout(fitViewport, delay));
+	looks = SETTLED_MS.map((delay) =>
+		setTimeout(() => {
+			fitViewport();
+			layOutAgain();
+		}, delay),
+	);
+}
+
+// In the app on an iPhone's home screen, a phone that is turned, or an app come back to, can leave the whole page lower
+// than its place by the height of the status bar: a blank band above, the composer off the screen, and taps that land
+// beside what they aim at (https://bugs.webkit.org/show_bug.cgi?id=322083). It lasts until WebKit lays the page out
+// anew, which writing its viewport again has it do: another `viewport-fit`, then its own. A few times at most for each
+// turn or return, since that may change the window's size too, which has the page look again.
+const viewportTag = document.querySelector('meta[name="viewport"]');
+const viewportSaid = viewportTag?.content;
+const REWRITTEN_MS = 50;
+const MOST_TRIES = 3;
+let tries = 0;
+
+function layOutAgain() {
+	if (misplaced && viewportTag && tries < MOST_TRIES) {
+		tries += 1;
+		viewportTag.content = viewportSaid.replace("viewport-fit=cover", "viewport-fit=auto");
+		setTimeout(() => {
+			viewportTag.content = viewportSaid;
+		}, REWRITTEN_MS);
+	}
+}
+
+/** Looks again after a turn of the phone, or a return to the app, with its tries at laying the page out all left. */
+function startOver() {
+	tries = 0;
+	lookAgain();
 }
 
 if (visible) {
@@ -75,7 +120,10 @@ if (visible) {
 	});
 	document.addEventListener("focusin", lookAgain);
 	document.addEventListener("focusout", lookAgain);
+	addEventListener("orientationchange", startOver);
+	document.addEventListener("visibilitychange", startOver);
 	fitViewport();
+	lookAgain();
 }
 
 // Scrolling back through the transcript while typing puts the keyboard away, as a messaging app does: a finger drawn
