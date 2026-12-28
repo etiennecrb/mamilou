@@ -3462,14 +3462,19 @@ async function sweep(
 		at("reading a phone's resting composer while an answer runs");
 		const chat = await look(withFile);
 		await chat.setViewportSize({ width: 320, height: chat.viewportSize()?.height ?? 700 });
+		// It folds just after the blur. Stop shown before that would still be on its way to its place in the pill when read:
+		// a button's changes, its order included, take a moment.
+		await chat.evaluate(() => document.activeElement?.blur());
+		await chat
+			.waitForFunction(() => document.getElementById("composer").dataset.open === undefined, null, { timeout: 5000 })
+			.catch(() => {});
 		// Set and read in one go, two frames apart: a stream update in between could take data-busy away.
 		const pill = await chat.evaluate(async () => {
 			const form = document.getElementById("composer");
 			const text = form.elements.text;
-			document.activeElement?.blur();
-			document.getElementById("view").dataset.busy = "true";
 			// Empty, as the pill is: a draft kept from another check would open the card.
 			text.value = "";
+			document.getElementById("view").dataset.busy = "true";
 			text.placeholder = "Écrire à Grand-mère Louise-Marie";
 			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 			const style = getComputedStyle(text);
