@@ -2683,6 +2683,98 @@ async function checkBack({ context, base, path, name, at, check }) {
 }
 
 /**
+ * A phone turned on its side and back has its page as it was, and a menu ends where the screen does, whatever the browser
+ * says of the visible part: its size or its place late, after the last event, or for good a height a keyboard would
+ * leave, as WebKit does in the app on an iPhone's home screen. What a keyboard does cover still shortens the page, turned
+ * with it too, in whatever order its sizes come. No browser here does any of it: a stand-in says what is visible, and
+ * that the page is that app.
+ */
+async function checkTurning({ context, base, path, name, at, check }) {
+	at("turning the phone on its side and back");
+	const page = await open(context, `${base}${path}`, (tab) =>
+		tab.addInitScript(() => {
+			Object.defineProperty(navigator, "standalone", { value: true });
+			for (const key of ["height", "offsetTop"]) {
+				const { get } = Object.getOwnPropertyDescriptor(VisualViewport.prototype, key);
+				const said = () => window.visibleSays?.[key] ?? get.call(visualViewport);
+				Object.defineProperty(visualViewport, key, { get: said });
+			}
+		}),
+	);
+	const text = page.locator("#composer textarea[name=text]");
+	const says = (visible) =>
+		page.evaluate((said) => {
+			window.visibleSays = said;
+			visualViewport.dispatchEvent(new Event("resize"));
+		}, visible);
+	/** Where things are, once the page has looked for the last time (`SETTLED_MS`, app/viewport.js). */
+	const settled = async () => {
+		await page.waitForTimeout(1200);
+		return page.evaluate(() => {
+			const { top, bottom } = document.body.getBoundingClientRect();
+			const composer = Math.round(document.getElementById("composer").getBoundingClientRect().bottom);
+			return { top, bottom, composer, keyboard: document.documentElement.hasAttribute("data-keyboard") };
+		});
+	};
+	const upright = page.viewportSize();
+	/** Turns the phone on its side, has the browser say each of `visibles` there, and turns it back. */
+	const turn = async (...visibles) => {
+		await page.setViewportSize({ width: upright.height, height: upright.width });
+		await page.waitForTimeout(200);
+		for (const visible of visibles) {
+			await says(visible);
+		}
+		await page.setViewportSize(upright);
+	};
+	await text.blur();
+	const before = await settled();
+	const turned = {};
+	for (const [late, visible] of Object.entries({ size: { height: upright.width }, place: { offsetTop: 60 } })) {
+		await turn(visible);
+		await page.waitForTimeout(200);
+		// The truth, with no event to tell it.
+		await page.evaluate(() => {
+			window.visibleSays = undefined;
+		});
+		turned[late] = await settled();
+	}
+	await turn({ height: 343 });
+	turned.wrong = await settled();
+	// A keyboard that comes up to the very height already told, so with no event. Nothing was in use before, or leaving it
+	// would have the page look again.
+	await text.focus();
+	const tapped = await settled();
+	await text.blur();
+	turned.tapped = await settled();
+	await press(page.locator("#thread-actions button[aria-haspopup]"));
+	await page.waitForTimeout(400);
+	const menu = await page.evaluate(() => {
+		const popover = document.querySelector("#thread-actions [data-popover]");
+		return { sheet: popover.matches(":popover-open"), bottom: Math.round(popover.getBoundingClientRect().bottom) };
+	});
+	await page.keyboard.press("Escape");
+	await text.focus();
+	await says({ height: 400 });
+	const typing = await settled();
+	// The height it leaves upright comes before the page is.
+	await turn({ height: 160 }, { height: 400 });
+	const stillTyping = await settled();
+	// The field lets go of the focus after the last event, which still had the keyboard.
+	await text.blur();
+	turned.typed = await settled();
+	await page.close();
+	check(
+		`${name}: a phone turned on its side and back has its page as it was, and a keyboard still shortens it`,
+		before.bottom === upright.height &&
+			Object.values(turned).every((now) => JSON.stringify(now) === JSON.stringify(before)) &&
+			(!menu.sheet || menu.bottom === upright.height) &&
+			[tapped, typing, stillTyping].every((now) => now.keyboard && now.composer <= now.bottom) &&
+			[tapped, typing, stillTyping].map((now) => now.bottom).join() === "343,400,400",
+		JSON.stringify({ before, turned, menu, tapped, typing, stillTyping }),
+	);
+}
+
+/**
  * On a phone, a thread deleted from the sidebar leaves it open: another than the page's, the one under it next, whose
  * menu still opens, or the page's own, over whatever takes its place, and with no caret under it, which would bring the
  * keyboard up. A link in it still closes it.
@@ -3567,6 +3659,7 @@ async function sweep(
 	});
 	if (narrow) {
 		await checkBack({ context: unworked, base, path: withLength, name, at, check });
+		await checkTurning({ context: unworked, base, path: withLength, name, at, check });
 		// In turns: the page goes from the thread it deletes to the next one, which another context may be deleting.
 		await withApp(context, () => checkDeleting({ context: unworked, base, name, at, check }));
 	}

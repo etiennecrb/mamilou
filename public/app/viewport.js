@@ -1,6 +1,9 @@
 // The page while a phone's keyboard shows: it follows what is left of the screen, and a finger drawn down the
 // transcript puts the keyboard away.
+import { standalone } from "./browser.js";
 import { composer } from "./composer.js";
+import { say } from "./live.js";
+import { isTyping } from "./sidebar.js";
 import { scroller } from "./transcript.js";
 import { view } from "./view.js";
 
@@ -30,20 +33,48 @@ function tell(name, value) {
 	}
 }
 
+/** Fits the page to what shows of it, then says so, as `viewport:fitted`, for what is placed from there. */
 function fitViewport() {
 	const { scale, height, offsetTop } = visible;
 	const whole = root.clientHeight;
-	const covered = Math.abs(scale - 1) <= 0.01 && (Math.abs(height - whole) >= 1 || offsetTop > 0);
+	// A keyboard takes a good part of the page; a browser toolbar showing or hiding never does. In the app on an iPhone's
+	// home screen, once a keyboard was used and the phone turned, WebKit goes on telling a height that short with none
+	// there (https://bugs.webkit.org/show_bug.cgi?id=259902). It is wrong with no field in use, nor a screen's frame,
+	// which may have one: there a keyboard comes for nothing else, where Safari has one of its own to find in the page.
+	const short = height < whole * 0.8;
+	const field = document.activeElement;
+	const wrong = standalone && short && !isTyping(field) && !(field instanceof HTMLIFrameElement);
+	const covered = !wrong && Math.abs(scale - 1) <= 0.01 && (Math.abs(height - whole) >= 1 || offsetTop > 0);
 	tell("--viewport-height", covered ? `${height}px` : undefined);
 	tell("--viewport-top", covered ? `${offsetTop}px` : undefined);
-	// A keyboard takes a good part of the page; a browser toolbar showing or hiding never does. The home page's
-	// composer then moves down above it (data-keyboard).
-	root.toggleAttribute("data-keyboard", covered && height < whole * 0.8);
+	// The home page's composer moves down above the keyboard.
+	root.toggleAttribute("data-keyboard", covered && short);
+	say("viewport:fitted", document);
+}
+
+// A phone that is turned tells its new sizes in no set order: at the last event an iPhone sends, the visible part may
+// still have the size or the place it had before, and the page would keep them. A keyboard on its way out may send its
+// last event before the field lets go of the focus, too, and one that comes up to the height already told sends none.
+// So the page looks again once any of these has surely ended.
+const SETTLED_MS = [400, 1000];
+let looks = [];
+
+function lookAgain() {
+	for (const look of looks) {
+		clearTimeout(look);
+	}
+	looks = SETTLED_MS.map((delay) => setTimeout(fitViewport, delay));
 }
 
 if (visible) {
 	visible.addEventListener("resize", fitViewport);
 	visible.addEventListener("scroll", fitViewport);
+	addEventListener("resize", () => {
+		fitViewport();
+		lookAgain();
+	});
+	document.addEventListener("focusin", lookAgain);
+	document.addEventListener("focusout", lookAgain);
 	fitViewport();
 }
 

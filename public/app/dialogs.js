@@ -140,8 +140,11 @@ const isMenuPopover = (node) => node instanceof HTMLElement && node.matches(".dr
 // Where the browser puts the sheet's bottom edge is not always where the visible part ends: WebKit on an iPhone
 // places the top layer in a layout viewport taller than what shows. So the sheet is measured once laid out and moved
 // by what it is off (`--sheet-lift`, on the root, which no snapshot touches), and kept within the visible height.
-const visibleHeight = () => window.visualViewport?.height ?? innerHeight;
-const visibleBottom = () => (window.visualViewport?.offsetTop ?? 0) + visibleHeight();
+/** The visible part: the page, which is fitted to it (app/viewport.js), or, zoomed in, what the browser says. */
+function visiblePart() {
+	const { scale = 1, height, offsetTop } = window.visualViewport ?? {};
+	return scale > 1.01 ? { height, bottom: offsetTop + height } : document.body.getBoundingClientRect();
+}
 
 /** Moves the sheet to end where the visible part does; `opening`, before its rise starts. */
 function fitSheet(sheet, opening = false) {
@@ -163,8 +166,9 @@ function fitSheet(sheet, opening = false) {
 		return;
 	}
 	const root = document.documentElement.style;
-	root.setProperty("--sheet-max", `${Math.round(visibleHeight() * 0.8)}px`);
-	const off = sheet.getBoundingClientRect().bottom - visibleBottom();
+	const { height, bottom } = visiblePart();
+	root.setProperty("--sheet-max", `${Math.round(height * 0.8)}px`);
+	const off = sheet.getBoundingClientRect().bottom - bottom;
 	if (Math.abs(off) >= 0.5) {
 		const lift = Number.parseFloat(root.getPropertyValue("--sheet-lift")) || 0;
 		root.setProperty("--sheet-lift", `${lift + off}px`);
@@ -176,16 +180,14 @@ function fitSheet(sheet, opening = false) {
 	}
 }
 
-// The keyboard or the browser's toolbars moving while a sheet is open.
-for (const event of ["resize", "scroll"]) {
-	window.visualViewport?.addEventListener(event, () => {
-		for (const sheet of document.querySelectorAll(".dropdown-menu > [data-popover]:popover-open")) {
-			if (sheet.getAttribute("aria-hidden") === "false") {
-				fitSheet(sheet);
-			}
+// The keyboard or the browser's toolbars moving while a sheet is open, once the page has followed them.
+document.addEventListener("viewport:fitted", () => {
+	for (const sheet of document.querySelectorAll(".dropdown-menu > [data-popover]:popover-open")) {
+		if (sheet.getAttribute("aria-hidden") === "false") {
+			fitSheet(sheet);
 		}
-	});
-}
+	}
+});
 
 new MutationObserver((records) => {
 	for (const { target } of records) {
