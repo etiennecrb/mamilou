@@ -2780,8 +2780,10 @@ async function checkTurning({ context, base, path, name, at, check }) {
  * Turned on its side and back, the app on an iPhone's home screen can have its whole page left lower than its place, by
  * the height of the status bar, until WebKit lays it out anew: the page has it do so by writing its viewport again, a few
  * times at most, and never moves itself after the place WebKit tells, which would take its header off the screen. Until
- * then it ends where the screen does, above a keyboard too. No browser here does it: a stand-in tells the place, and the
- * right one again once the viewport was written.
+ * then it ends where the screen does, above a keyboard too. It can have the document scrolled by that height as well, with
+ * taps that land beside what they aim at: the page scrolls it back, the caret in the composer or not, but never with a
+ * keyboard up. No browser here does either: a stand-in tells the place, and the right one again once the viewport was
+ * written, or the document scrolled back.
  */
 async function checkMisplaced({ context, base, path, name, at, check }) {
 	at("a page left lower than its place");
@@ -2798,14 +2800,26 @@ async function checkMisplaced({ context, base, path, name, at, check }) {
 			addEventListener("DOMContentLoaded", () => {
 				const tag = document.querySelector('meta[name="viewport"]');
 				const { content } = tag;
-				window.rewrites = 0;
+				const done = (what) => {
+					window[what] += 1;
+					if (window.curedBy === what) {
+						window.placeSays = undefined;
+						visualViewport.dispatchEvent(new Event("scroll"));
+					}
+				};
+				// Back only counts once the document was somewhere else.
+				const { scrollTo } = window;
+				let away = false;
+				window.scrollTo = (...to) => {
+					scrollTo(...to);
+					if (away && scrollY === 0) {
+						done("scrolls");
+					}
+					away = scrollY > 0;
+				};
 				new MutationObserver(() => {
 					if (tag.content === content) {
-						window.rewrites += 1;
-						if (window.curable) {
-							window.placeSays = undefined;
-							visualViewport.dispatchEvent(new Event("scroll"));
-						}
+						done("rewrites");
 					}
 				}).observe(tag, { attributeFilter: ["content"] });
 			});
@@ -2814,21 +2828,26 @@ async function checkMisplaced({ context, base, path, name, at, check }) {
 	const upright = page.viewportSize();
 	const viewport = await page.getAttribute('meta[name="viewport"]', "content");
 	await page.evaluate(() => document.activeElement?.blur());
+	const text = page.locator("#composer textarea[name=text]");
 	const seen = {};
-	for (const [state, place, curable] of [
-		["fine", undefined, true],
-		["above", -62, true],
-		["below", 62, true],
-		["stuck", -62, false],
+	for (const [state, place, curedBy] of [
+		["fine", undefined, undefined],
+		["above", -62, "rewrites"],
+		["stuck", -62, undefined],
+		["scrolled", 62, "scrolls"],
+		["caret", 62, "scrolls"],
 	]) {
+		if (state === "caret") {
+			await text.focus();
+		}
 		await page.setViewportSize({ width: upright.height, height: upright.width });
 		await page.waitForTimeout(100);
 		await page.evaluate(
 			(told) => {
-				Object.assign(window, { rewrites: 0, curable: told.curable, placeSays: told.place });
+				Object.assign(window, { rewrites: 0, scrolls: 0, curedBy: told.curedBy, placeSays: told.place });
 				dispatchEvent(new Event("orientationchange"));
 			},
-			{ place, curable },
+			{ place, curedBy },
 		);
 		await page.setViewportSize(upright);
 		// Past the last look (`SETTLED_MS`, app/viewport.js).
@@ -2836,32 +2855,48 @@ async function checkMisplaced({ context, base, path, name, at, check }) {
 		seen[state] = await page.evaluate(() => {
 			const { top, bottom } = document.body.getBoundingClientRect();
 			const { content } = document.querySelector('meta[name="viewport"]');
-			return { top, bottom, content, rewrites: window.rewrites, cured: window.placeSays === undefined };
+			const { rewrites, scrolls } = window;
+			return { top, bottom, content, rewrites, scrolls, cured: window.placeSays === undefined };
 		});
 	}
-	// A keyboard that is up is left alone.
-	await page.focus("#composer textarea[name=text]");
+	// A keyboard that is up is left alone, one the phone says nothing of too: it scrolls the document to the field. The
+	// caret is there with none until the field is tapped.
 	const typing = await page.evaluate(async () => {
-		Object.assign(window, { rewrites: 0, placeSays: -62, heightSays: 400 });
+		Object.assign(window, { rewrites: 0, scrolls: 0, placeSays: -62, heightSays: 400 });
 		dispatchEvent(new Event("orientationchange"));
 		await new Promise((resolve) => setTimeout(resolve, 2300));
 		const { top, bottom } = document.body.getBoundingClientRect();
-		return { top, bottom, rewrites: window.rewrites };
+		return { top, bottom, rewrites: window.rewrites, scrolls: window.scrolls };
+	});
+	await press(text);
+	const untold = await page.evaluate(async () => {
+		Object.assign(window, { scrolls: 0, placeSays: 62, heightSays: undefined });
+		dispatchEvent(new Event("orientationchange"));
+		await new Promise((resolve) => setTimeout(resolve, 2300));
+		return { scrolls: window.scrolls };
 	});
 	await page.close();
-	const { fine, above, below, stuck } = seen;
+	const { fine, above, stuck, scrolled, caret } = seen;
 	check(
 		`${name}: a page the phone left lower than its place is laid out again, by its viewport`,
 		Object.values(seen).every((now) => now.top === 0 && now.content === viewport) &&
-			[fine, above, below].every((now) => now.bottom === upright.height) &&
+			[fine, above, scrolled, caret].every((now) => now.bottom === upright.height) &&
 			fine.rewrites === 0 &&
-			[above, below].every((now) => now.cured && now.rewrites === 1) &&
+			above.cured &&
+			above.rewrites === 1 &&
 			stuck.rewrites === 3 &&
 			stuck.bottom === upright.height - 62 &&
 			typing.top === 0 &&
 			typing.bottom === 400 - 62 &&
 			typing.rewrites === 0,
 		JSON.stringify({ ...seen, typing }),
+	);
+	check(
+		`${name}: a document the phone left scrolled goes back, so that taps land on what they aim at`,
+		[scrolled, caret].every((now) => now.cured && now.rewrites === 0) &&
+			[fine, above].every((now) => now.scrolls > 0) &&
+			[typing, untold].every((now) => now.scrolls === 0),
+		JSON.stringify({ scrolled, caret, typing, untold }),
 	);
 }
 

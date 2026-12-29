@@ -35,6 +35,10 @@ function tell(name, value) {
 
 /** Whether WebKit had the page out of its place, when it was last fitted. */
 let misplaced = false;
+/** Whether the page was whole, when it was last fitted: in the app on a phone, with no keyboard, and no zoom. */
+let atRest = false;
+/** Whether the field in use was tapped, which brings a keyboard up: the caret a page has as it opens does not. */
+let tapped = false;
 
 /** Fits the page to what shows of it, then says so, as `viewport:fitted`, for what is placed from there. */
 function fitViewport() {
@@ -48,13 +52,13 @@ function fitViewport() {
 	const field = document.activeElement;
 	const idle = standalone && !isTyping(field) && !(field instanceof HTMLIFrameElement);
 	const zoomed = Math.abs(scale - 1) > 0.01;
-	// Nor does what is visible ever stick out of the page: it does once WebKit misplaced the page (`layOutAgain`). Moving
-	// the page after it takes its header off the screen, so it stays where it is, and only ends where the screen does.
-	const above = Math.min(offsetTop, pageTop) <= -1;
-	const below = idle && offsetTop >= 1 && offsetTop + height >= whole + 1;
-	// With a keyboard up, laying the page out again would only disturb it.
-	misplaced = standalone && !zoomed && (above || below) && (idle || !short);
-	const wrong = idle && (short || below);
+	// A keyboard may be up with nothing told of it, too (https://bugs.webkit.org/show_bug.cgi?id=336381).
+	atRest = standalone && !zoomed && (idle || !(short || tapped));
+	// Nor does what is visible ever start elsewhere than the page does: it does once WebKit misplaced the page, above it
+	// (`layOutAgain`) or below (`scrollBack`). Moving the page after it takes its header off the screen, so it stays where
+	// it is, and only ends where the screen does.
+	misplaced = atRest && Math.min(offsetTop, pageTop) <= -1;
+	const wrong = (idle && short) || (atRest && offsetTop >= 1);
 	const top = Math.max(offsetTop, 0);
 	const left = height + Math.min(offsetTop, 0);
 	const covered = !(wrong || zoomed) && (Math.abs(left - whole) >= 1 || top > 0);
@@ -80,8 +84,34 @@ function lookAgain() {
 		setTimeout(() => {
 			fitViewport();
 			layOutAgain();
+			scrollBack();
 		}, delay),
 	);
+}
+
+// The document never scrolls by itself: the page is as tall as the screen, and its parts scroll inside. In the app on an
+// iPhone's home screen, a phone that is turned can leave it scrolled by the height of the status bar all the same: the
+// page may look right, but each tap lands that much lower than the finger, until a keyboard comes up. What WebKit tells
+// may be right by then, so the page goes by none of it. Nor may WebKit do anything of a scroll to where it takes the
+// document to be already: so the document is made taller for a moment, and scrolled there first. The page itself, which
+// is fixed, doesn't move. Only on an iPhone or an iPad, which alone have `navigator.standalone`: a computer's app would
+// show a scrollbar for that moment.
+const NUDGED_MS = 50;
+/** How long after a turn of the phone, or a return to the app, its document may still need it. */
+const TURNED_MS = 3000;
+let turnedAt = Number.NEGATIVE_INFINITY;
+
+function scrollBack() {
+	if (!navigator.standalone || !atRest || misplaced || performance.now() - turnedAt > TURNED_MS) {
+		return;
+	}
+	root.style.minHeight = "calc(100% + 1px)";
+	scrollTo(0, 1);
+	setTimeout(() => {
+		scrollTo(0, 0);
+		root.style.minHeight = "";
+		fitViewport();
+	}, NUDGED_MS);
 }
 
 // In the app on an iPhone's home screen, a phone that is turned, or an app come back to, can leave the whole page lower
@@ -101,6 +131,11 @@ function layOutAgain() {
 		viewportTag.content = viewportSaid.replace("viewport-fit=cover", "viewport-fit=auto");
 		setTimeout(() => {
 			viewportTag.content = viewportSaid;
+			// Laid out anew, the document may be left scrolled: it is put back once that has surely ended.
+			setTimeout(() => {
+				fitViewport();
+				scrollBack();
+			}, SETTLED_MS[0]);
 		}, REWRITTEN_MS);
 	}
 }
@@ -108,6 +143,7 @@ function layOutAgain() {
 /** Looks again after a turn of the phone, or a return to the app, with its tries at laying the page out all left. */
 function startOver() {
 	tries = 0;
+	turnedAt = performance.now();
 	lookAgain();
 }
 
@@ -119,7 +155,13 @@ if (visible) {
 		lookAgain();
 	});
 	document.addEventListener("focusin", lookAgain);
-	document.addEventListener("focusout", lookAgain);
+	document.addEventListener("focusout", () => {
+		tapped = false;
+		lookAgain();
+	});
+	document.addEventListener("click", (event) => {
+		tapped ||= event.target === document.activeElement && isTyping(event.target);
+	});
 	addEventListener("orientationchange", startOver);
 	document.addEventListener("visibilitychange", startOver);
 	fitViewport();
