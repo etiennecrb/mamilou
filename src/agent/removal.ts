@@ -248,7 +248,8 @@ export function removals(deps: RemovalDeps) {
 	/**
 	 * Stop what is `person`'s in conversation `id`, which stays: their waiting messages go, then the run under way is
 	 * aborted if its turn is theirs, which takes back the messages waiting behind it, whoever wrote them. Someone else's
-	 * run goes on.
+	 * run goes on. One of theirs held after its last step (`run-steps.ts`) is aborted too: what a removal does next waits
+	 * for its end.
 	 */
 	async function stopTurnsOf(id: ConversationId, person: string): Promise<void> {
 		const [thread, inbox] = await Promise.all([threadOf(id), harness.snapshot(InboxDoc, id, context)]);

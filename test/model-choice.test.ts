@@ -15,6 +15,7 @@ import { NotYours } from "../src/extensions/conversations/conversations.ts";
 import { MESSAGE } from "../src/extensions/conversations/message-model.ts";
 import { ModelChoice, UnknownEntry } from "../src/extensions/conversations/model-choice.ts";
 import { entriesOf } from "../src/shared/models.ts";
+import { holdRun } from "./held-runs.ts";
 
 type Agent = Awaited<ReturnType<typeof openAgent>>;
 
@@ -160,6 +161,25 @@ test("a choice applies from the next message, with one line the model never read
 	await send(agent, plain, "again", "plain-3");
 	assert.equal((await switches(conversation)).length, 1);
 	assert.deepEqual(await answers(conversation), ["faux-1", "faux-2", "faux-2"]);
+});
+
+test("a message sent just as a turn answered goes out on the entry picked, with its line", async () => {
+	const me = agent.as(OWNER);
+	const run = holdRun();
+	try {
+		const id = await me.start({ text: "hello", files: [] }, "held-1", "en");
+		await run.reached;
+		const conversation = await me.get(id);
+		assert.ok(conversation);
+		await me.model.choose(id, "Deep");
+		await me.send(conversation, { text: "and now?", files: [] }, "held-2", "en");
+		run.release();
+		await conversation.waitForIdle(context);
+		assert.deepEqual(await answers(conversation), ["faux-1", "faux-2"]);
+		assert.deepEqual(await switches(conversation), [{ entry: "Deep", by: OWNER }]);
+	} finally {
+		run.release();
+	}
 });
 
 test("a name that is no entry, or a conversation the person does not read, is refused", async () => {

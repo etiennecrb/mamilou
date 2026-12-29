@@ -9,7 +9,7 @@ import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai/provid
 import { type Conversation, defineEntry, InboxDoc, UserEntry } from "@earendil-works/pi-durable";
 import {
 	CONVERSATION_SEARCH_TOOL,
-	conversationSearchExtension,
+	conversationsExtension,
 } from "../src/extensions/conversations/conversation-search.ts";
 import { conversations, NotYours } from "../src/extensions/conversations/conversations.ts";
 import type { ConversationsNeeds } from "../src/extensions/conversations/conversations-needs.ts";
@@ -19,6 +19,7 @@ import { MESSAGE, type MessageData } from "../src/extensions/conversations/messa
 import { messenger } from "../src/extensions/conversations/messaging.ts";
 import { callKinds } from "../src/extensions/conversations/steps.ts";
 import { setFirstOwner, Thread } from "../src/extensions/conversations/threads.ts";
+import { byOf } from "../src/extensions/conversations/transcript.ts";
 import { openFileStore } from "../src/shared/file-store.ts";
 import { alone, textOf } from "./alone-fixture.ts";
 import { until } from "./until.ts";
@@ -95,7 +96,7 @@ function family() {
 async function start() {
 	const { needs, done, card } = family();
 	const app = await alone(
-		[conversationSearchExtension(() => ({ ...needs, harness, lastMessageOf: chats.lastMessageOf, timeZone: "UTC" }))],
+		[conversationsExtension(() => ({ ...needs, harness, lastMessageOf: chats.lastMessageOf, timeZone: "UTC" }))],
 		{ now: () => NOW },
 	);
 	const { harness } = app;
@@ -298,6 +299,44 @@ test("a run nobody wrote is read as its owner's or the family's: any other's mes
 			await root.waitForIdle(context);
 			await close();
 		}
+	}
+});
+
+test("a message moved up into a run that failed goes before the next one sent, whose turn is its own", async () => {
+	const app = await start();
+	const { root, own, sendMessage, steer, answers, close } = app;
+	const failure = Promise.withResolvers<void>();
+	try {
+		await own(root, SAM, true);
+		let asked = false;
+		answers([
+			async () => {
+				asked = true;
+				await failure.promise;
+				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "Told to fail." });
+			},
+			fauxAssistantMessage("Sam's."),
+			fauxAssistantMessage("Marie's."),
+		]);
+		await sendMessage(root, { text: "Which paint?", files: [] }, "r1", "en", SAM);
+		await until(() => asked, "the turn");
+		await sendMessage(root, { text: "Or a varnish", files: [] }, "r2", "en", SAM);
+		const [sams] = (await app.harness.snapshot(InboxDoc, root.id, context))?.items ?? [];
+		assert.ok(sams);
+		assert.equal(await steer(root, sams.id, "en", SAM), "steered");
+		failure.resolve();
+		await root.waitForIdle(context);
+		await sendMessage(root, { text: "Sold yet?", files: [] }, "r3", "en", MARIE);
+		await root.waitForIdle(context);
+		const { items } = await root.entries({ order: "ascending" }, 50, undefined, context);
+		assert.deepEqual(
+			items.slice(-4).map((entry) => byOf(entry) ?? entry.model?.[0]?.content),
+			[SAM, [{ type: "text", text: "Sam's." }], MARIE, [{ type: "text", text: "Marie's." }]],
+		);
+	} finally {
+		failure.resolve();
+		await root.waitForIdle(context);
+		await close();
 	}
 });
 

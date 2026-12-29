@@ -27,6 +27,7 @@ import { NOTES_KEPT_IN, VERSIONS_KEPT_IN } from "../extensions/notes/notes.ts";
 import { PEOPLE_KEPT_IN } from "../extensions/people/people.ts";
 import { questionCalls } from "../extensions/questions/ask.ts";
 import { ROUTINES_KEPT_IN } from "../extensions/routines/routines.ts";
+import { goesOn } from "../shared/run-steps.ts";
 
 /**
  * The documents the sidebar and a page's chrome draw. The notes are among them: the notes deleting a thread leaves as
@@ -105,7 +106,7 @@ export function subscriptions(harness: Harness, host: Pick<ConnectorHost, "subsc
 							change.record.kind === LiveDoc.definition.kind &&
 							change.conversationId !== undefined
 						) {
-							const busy = change.kind === "change" && (change.value as LiveState).run !== undefined;
+							const busy = change.kind === "change" && goesOn(change.value as LiveState);
 							if (running.get(change.conversationId) !== busy) {
 								running.set(change.conversationId, busy);
 								changed = true;

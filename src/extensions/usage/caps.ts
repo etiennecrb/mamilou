@@ -5,10 +5,10 @@
 // An input is judged where it would start a run. Sent to an idle conversation, in the commit that would admit it, after
 // the responses stored so far are counted: whoever admits it asks (`refusalIn` in `usage.ts`). Sent to a busy one, it
 // is queued and judged here when that run ends, so its entry and its notice come after the run's, never between its
-// steps: by an `onYield` hook that sees the answer's cost before it is stored, and withdraws it before the final
-// boundary places it; by an `afterTools` hook when the round ends the run (`endsRun`); and, left queued by a run that
-// failed, before anything there starts another, by whoever starts it. A capped writer's queued message is not steered
-// into a run, and its Send now says why; a steer already in one goes with it: a cap never stops a run under way.
+// steps: by an `onYield` hook that sees the answer's cost before it is stored, and withdraws it before the next run
+// takes it; by an `afterTools` hook when the round ends the run (`endsRun`); and, left queued by a run that failed,
+// before anything there starts another, by whoever starts it. A capped writer's queued message is not steered into a
+// run, and its Send now says why; a steer already in one goes with it: a cap never stops a run under way.
 //
 // A conversation's ceiling is judged the same way, against what the conversation spent, and is the one limit that stops
 // a run: once a round's responses reach it, an `afterTools` hook ends the run before another request, with a notice.
@@ -162,15 +162,15 @@ export function limitsExtension(needs: LimitsNeeds): Extension {
 		tasks: [Withhold, CeilingStop],
 		hooks: [
 			hook(GenerationTask, {
-				// A run answers: the inputs queued behind it would start the next run in the commit that stores the answer,
-				// with no app code between. Each is judged now, against its payer's caps, the answer's cost counted.
+				// A run answers: the inputs queued behind it start the next run once it ends, and nothing else judges them
+				// before. Each is judged now, against its payer's caps, the answer's cost counted.
 				onYield: async (answer, api, context) => {
 					const items = await judgeQueued(api, answer.usage.cost.total, context);
 					return items.length === 0 ? undefined : { kind: "tasks", tasks: [hookTask(Withhold, { items })] };
 				},
 				// A round is done and its responses stored: the run stops here, before another request, once its conversation
-				// spent its ceiling, whoever pays. A cap does not stop it. A round that ends the run on its own would
-				// place the queued inputs in the commit that ends it, as an answer does: each is judged now.
+				// spent its ceiling, whoever pays. A cap does not stop it. A round that ends the run on its own is
+				// followed by the queued inputs, as an answer is: each is judged now.
 				afterTools: async (assistant, results, api, context) => {
 					const { limits, spent } = await spending(api, 0, context);
 					if (spent >= limits.ceiling) {

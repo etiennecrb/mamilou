@@ -12,7 +12,7 @@ import { withoutContext } from "../src/shared/text.ts";
 type Scripted = AssistantMessage | Promise<AssistantMessage>;
 
 /** What a provider ends an answer with once `signal` aborts, as when the app closes, which waits for it. */
-function abortedBy(signal: AbortSignal | undefined): Promise<AssistantMessage> {
+export function abortedBy(signal: AbortSignal | undefined): Promise<AssistantMessage> {
 	return new Promise((resolve) => {
 		const end = () => resolve(fauxAssistantMessage("", { stopReason: "aborted", errorMessage: "Request was aborted" }));
 		if (signal?.aborted === true) {

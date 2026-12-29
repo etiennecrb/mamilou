@@ -27,6 +27,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { agentOf, type BuiltModels, entryOf, type ModelEntry } from "../../shared/models.ts";
+import { goesOn } from "../../shared/run-steps.ts";
 import type { ModelSwitch } from "./message-model.ts";
 
 /**
@@ -163,14 +164,14 @@ export function modelChoices(deps: {
 		/**
 		 * Inside the commit that admits a message to conversation `id`, before the admission: set its agent to the entry it
 		 * goes out on, and when the last message went out on another, say which, with who picked it when someone did, for
-		 * the message to carry. Nothing while a run is under way or a message waits, which this one then waits behind and
+		 * the message to carry. Nothing while a run goes on or a message waits, which this one then waits behind and
 		 * is taken in with. A conversation with messages (`earlier`) from before the entries were kept went out on
 		 * `default`.
 		 */
 		async switchIn(tx: Tx, id: ConversationId, earlier: boolean): Promise<ModelSwitch | undefined> {
 			const live = await tx.doc(LiveDoc, id);
 			const inbox = await tx.doc(InboxDoc, id);
-			if (live.run !== undefined || inbox.items.some((item) => item.mode !== "write")) {
+			if (goesOn(live) || inbox.items.some((item) => item.mode !== "write")) {
 				return undefined;
 			}
 			const choice = await tx.doc(ModelChoice, id);

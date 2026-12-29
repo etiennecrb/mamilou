@@ -17,12 +17,14 @@ import {
 } from "@earendil-works/pi-durable";
 import type { FileStore } from "../../shared/file-store.ts";
 import type { Language } from "../../shared/language.ts";
+import { goesOn } from "../../shared/run-steps.ts";
 import { plain } from "../../shared/stored.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { addUploads, BadFile, Files, type Upload } from "./files.ts";
 import { type Framing, framing } from "./framing.ts";
 import { inputOf, summaryOf } from "./message-kinds.ts";
 import { MESSAGE, type MessageData, type ModelSwitch } from "./message-model.ts";
+import { putBack } from "./moved-up.ts";
 import { joinsTurn } from "./own-turn.ts";
 import { storedTitle, Thread, type ThreadState, Title, threadOwner, versionsOf } from "./threads.ts";
 import { generateTitle } from "./title.ts";
@@ -156,7 +158,8 @@ export function messenger(deps: MessengerDeps) {
 	 * Inside a commit, before its first table write, place input `requestId` in conversation `conversation`: what the
 	 * model reads (`framing`), and the entry the transcript shows. With it, the changes it tells are recorded as told.
 	 * The cards the turn under way waits on close (`cards`): that turn reads the input once their calls ended, or the
-	 * input starts a run of its own after it (`openCards`).
+	 * input starts a run of its own after it (`openCards`). With no turn under way, it goes behind what a failed one left,
+	 * whose first message then has a run of its own (`putBack`).
 	 */
 	async function place(
 		tx: Tx,
@@ -167,6 +170,7 @@ export function messenger(deps: MessengerDeps) {
 		await saw(tx);
 		const sent = { type: "input", content, ...input } as const;
 		if (cards === undefined) {
+			await putBack(tx, conversation.id);
 			return conversation.admit(tx, sent);
 		}
 		cards.close();
@@ -265,9 +269,9 @@ export function messenger(deps: MessengerDeps) {
 					(await tx.doc(Thread, version)).quiet = false;
 				}
 			}
-			// A turn at rest on its cards is judged as one that ended: none of its steps goes on.
+			// A turn at rest on its cards, or held after its answer, is judged as one that ended: none of its steps goes on.
 			const cards = await openCards(tx, conversation.id, { kind: MESSAGE, data });
-			const idle = cards?.rests === true || (await tx.doc(LiveDoc, conversation.id)).run === undefined;
+			const idle = cards?.rests === true || !goesOn(await tx.doc(LiveDoc, conversation.id));
 			const limit = idle || cards !== undefined ? await limits.refusalIn(tx, conversation.id, person) : undefined;
 			if (limit !== undefined && idle) {
 				await withholdIn(
@@ -343,14 +347,12 @@ export function messenger(deps: MessengerDeps) {
 		}
 		const { entry, content } = inputOf(item);
 		const again = { type: "input", content, requestId: steerRequest(item.id), ...(entry && { entry }) } as const;
-		// Alone in the queue as it goes in: with no run under way, its run takes up what is there. The others then wait for
-		// that run's end, a steer included, which another person may have written.
+		// Alone in the queue as it goes in: it is then the first of it, and with no run under way starts one alone. The
+		// others wait for the end of that run, those moved up that the last one left unread included (`putBack`).
+		await putBack(tx, conversation.id);
 		const others = next === "steer" ? [] : plain(items.splice(0));
-		const idle = (await tx.doc(LiveDoc, conversation.id)).run === undefined;
 		const admitted = await conversation.admit(tx, { ...again, whenBusy: next });
-		for (const other of others) {
-			items.push(idle && other.mode === "steer" ? { ...other, mode: "followUp" as const } : other);
-		}
+		items.push(...others);
 		tx.settleSubmission(item.id, { status: "unanswered", reason: "aborted" });
 		return admitted;
 	}
@@ -358,12 +360,12 @@ export function messenger(deps: MessengerDeps) {
 	/**
 	 * Have a queued message read now rather than after the answer: in one commit, the follow-up leaves the queue and goes
 	 * in again (`sendAgain`). One the turn under way may read (`joinsTurn`) is a steer, read at its next step; with no
-	 * tool round left, it waits for the answer and starts the next run, as the follow-up would have. Any other never
-	 * enters that turn, which is another person's: it is the first of the queue. With no run under way, where a failed
-	 * one left it queued, it starts its own at once. In a turn that waits on cards, it is what its writer writes instead
-	 * of an answer, whoever moved it up (`openCards`). "gone" when the message is no longer a queued follow-up: taken up
-	 * or withdrawn meanwhile. Refused (LimitReached, addressed to `person`, who pressed) while a limit keeps its writer's
-	 * from the model: it stays queued, for the run's end to judge (`withdrawQueued`).
+	 * tool round left, it goes back in the queue once the turn answered, ahead of the others (`moved-up.ts`). Any other
+	 * never enters that turn, which is another person's, or answered already: it is the first of the queue. With no run
+	 * under way, where a failed one left it queued, it starts its own at once. In a turn that waits on cards, it is what
+	 * its writer writes instead of an answer, whoever moved it up (`openCards`). "gone" when the message is no longer a
+	 * queued follow-up: taken up or withdrawn meanwhile. Refused (LimitReached, addressed to `person`, who pressed) while
+	 * a limit keeps its writer's from the model: it stays queued, for the run's end to judge (`withdrawQueued`).
 	 */
 	async function steer(
 		conversation: Conversation,
@@ -390,7 +392,7 @@ export function messenger(deps: MessengerDeps) {
 			if (index === -1) {
 				return undefined;
 			}
-			const running = (await tx.doc(LiveDoc, conversation.id)).run !== undefined;
+			const running = goesOn(await tx.doc(LiveDoc, conversation.id));
 			const reads = running && (await joinsTurn(tx, conversation.id, deps.messages))(entry);
 			(await openCards(tx, conversation.id, entry))?.close();
 			return sendAgain(tx, conversation, index, reads ? "steer" : "followUp");
@@ -430,8 +432,8 @@ export function messenger(deps: MessengerDeps) {
 	 * Start the run of the first message that waited in conversation `id` for another person's run to end, when that run
 	 * failed: Pi Durable starts the next one after an answer, and leaves the queue as it is after a failure. What the
 	 * person of the failed run wrote starts nothing by itself, since what failed may fail again: it goes after the next
-	 * run there. A message a limit keeps from the model goes no further (`judgeLeftovers`). `languageOf` says which language `person` sent a message
-	 * in. Nothing to do, however often it is asked, once a run goes on.
+	 * run there. A message a limit keeps from the model goes no further (`judgeLeftovers`). `languageOf` says which
+	 * language `person` sent a message in. Nothing to do, however often it is asked, once a run goes on.
 	 */
 	async function startApart(
 		id: ConversationId,

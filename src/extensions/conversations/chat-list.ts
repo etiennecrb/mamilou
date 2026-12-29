@@ -3,6 +3,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { type ConversationId, type ConversationRecord, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
+import { goesOn } from "../../shared/run-steps.ts";
 import type { Conversations } from "./conversations.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { Fork, latestVersion, readable, type ThreadState, threadOwner, versionRoot } from "./threads.ts";
@@ -116,7 +117,7 @@ export function chatList({ harness, conversations, cards, people, untitled, note
 				const owner = threadOwner(thread);
 				const archived = thread.archivedBy.includes(person);
 				const waiting = await cards.rests(id);
-				const running = !waiting && (await harness.snapshot(LiveDoc, id, context))?.run !== undefined;
+				const running = !waiting && goesOn(await harness.snapshot(LiveDoc, id, context));
 				const row: ChatSummary = {
 					id,
 					title: await named(id),
