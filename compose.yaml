@@ -12,7 +12,7 @@
 #
 # - tailscale: a Tailscale container serves the app over https to the tailnet (Tailscale Serve, from
 #   docker/tailscale-serve.json), and names each person in Tailscale-User-Login. The app shares that container's
-#   network and listens on its loopback, where only Serve reaches it.
+#   network, which a third one holds (tailscale-network), and listens on its loopback, where only Serve reaches it.
 # - cloudflare: a Cloudflare Tunnel, whose connector the app's image runs beside the app when CLOUDFLARE_TUNNEL_TOKEN
 #   is set, behind Cloudflare Access.
 #
@@ -76,12 +76,19 @@ x-app-environment: &app-environment
   DOCKER_SOCKET: /var/run/docker.sock
   SANDBOX_IMAGE: mamilou-sandbox:latest
 
+# What the two containers of Tailscale's image share: the one that signs in to the tailnet, and the one that holds the
+# network.
+x-tailscale: &tailscale
+  image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
+  profiles: [tailscale]
+  restart: unless-stopped
+
 services:
   # The way in on a tailnet: Serve gives https, and the person's login in Tailscale-User-Login.
   app-tailscale:
     <<: *app
     profiles: [tailscale]
-    network_mode: service:tailscale
+    network_mode: service:tailscale-network
     environment:
       <<: *app-environment
       # Never 127.0.0.1: Tailscale's container passes on to it any connection that Serve doesn't take, so a device could
@@ -94,10 +101,8 @@ services:
       FAMILY: ${FAMILY:-}
 
   tailscale:
-    image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
-    profiles: [tailscale]
-    restart: unless-stopped
-    hostname: ${TS_HOSTNAME:-mamilou}
+    <<: *tailscale
+    network_mode: service:tailscale-network
     environment:
       # Needed only until the container has signed in once: it keeps its sign-in in its state volume.
       TS_AUTHKEY: ${TS_AUTHKEY:-}
@@ -110,6 +115,19 @@ services:
     volumes:
       - tailscale:/var/lib/tailscale
       - ./docker/tailscale-serve.json:/config/serve.json:ro
+
+  # Holds the network that Tailscale and the app share, and does nothing else, so it never restarts by itself. A
+  # container joins another's network once, as it starts, and loses it when the other restarts. Tailscale's restarts on
+  # its own, over and over while it can't sign in: if the app joined that one, nobody could open it until someone
+  # restarted it too. It runs Tailscale's image rather than the app's, or each update of Mamilou would replace it, and
+  # Tailscale's container with it.
+  tailscale-network:
+    <<: *tailscale
+    command: [sleep, infinity]
+    # sleep ignores the usual signal, so stopping it would take ten seconds.
+    stop_signal: SIGKILL
+    # The machine's name, which the two others share: Docker refuses one on a container that joins another's network.
+    hostname: ${TS_HOSTNAME:-mamilou}
 
   # The way in through a Cloudflare Tunnel, whose connector runs in the app's own container, behind Cloudflare Access.
   app-cloudflare:
