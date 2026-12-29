@@ -620,6 +620,19 @@ test("on a tailnet, the app listens where Serve connects, and never on 127.0.0.1
 	assert.notEqual(host, "127.0.0.1");
 });
 
+test("on a tailnet, the app and Tailscale share the network of a container that does nothing else", () => {
+	const { services } = parse(text("compose.yaml"), { merge: true });
+	const { "app-tailscale": app, tailscale, "tailscale-network": holder } = services;
+	// On the network of Tailscale's own container, the app would lose it each time that one restarts.
+	assert.equal(app.network_mode, "service:tailscale-network");
+	assert.equal(tailscale.network_mode, "service:tailscale-network");
+	assert.equal(holder.network_mode, undefined);
+	assert.deepEqual(holder.command, ["sleep", "infinity"]);
+	// Docker refuses a hostname on a container that joins another's network, so the holder has the machine's.
+	assert.equal(holder.hostname, tailscale.environment.TS_HOSTNAME);
+	assert.deepEqual([app.hostname, tailscale.hostname], [undefined, undefined]);
+});
+
 test("the models and the voices the site's guide says to copy are ones the app takes", async () => {
 	const docs = join(appDir, "website", "docs");
 	const keys = { MISTRAL_API_KEY: "a-key", OPENAI_API_KEY: "a-key" };
