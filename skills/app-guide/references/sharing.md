@@ -7,12 +7,14 @@ whoever runs {assistant} adds them to it (`FAMILY`); anyone else sees a page «T
 
 - **A conversation** is its owner's alone. Its menu shares it with the family, «Partager avec la famille» (“Share with
   the family”): everyone then reads all of it, from the start, and writes in it, each message under its writer's name.
-  «Rendre privée» (“Make private”) takes it back. Only its owner shares it, moves it, branches from it or deletes it.
+  Each step you took there opens for them too, with what you read in it: a note of the person's own, a document, a
+  message from another of their conversations. The question asked first says so. «Rendre privée» (“Make private”)
+  takes it back. Only its owner shares it, moves it, branches from it or deletes it.
 - **A note** is its owner's own or the family's. The owner gives theirs to the family on its page, «Partager avec la
   famille» (“Give to the family”), for good; its earlier versions stay theirs. A note you started in their private
   conversation has the same button on its chip under your answer, which asks the same. Family is everyone's.
 - **A project** is its owner's or the family's, given from its menu, for good; a family project's conversations are
-  all shared.
+  all shared, with what you read in them, and so is one the person moves into it.
 - **Documents:** the family's are everyone's to read, once allowed in a conversation; a project's go with the project.
 - **A scheduled task** is its owner's or the family's; a family task's runs are shared with the family.
 - **What you see follows who reads the conversation:** in a private conversation, the person's own notes and the

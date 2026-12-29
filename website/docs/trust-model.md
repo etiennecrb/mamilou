@@ -39,7 +39,7 @@ Mamilou is made for one family, behind something that signs people in. On this p
 **Where it stops.**
 
 - This holds against a mistake or a curious look, not against whoever has the machine, who can read the database, or whoever has the account that signs people in.
-- Sharing a conversation shows all of it, its steps included. If the model opened a private note there, or found a message of another private conversation, everyone can then read what it found.
+- A shared conversation is read whole, from its start, with what its steps hold: the notes and the documents that the model opened there, and the messages that it found in other conversations, even private ones that its answers don't mention. The model keeps them too, so whoever writes there can ask it about them. This goes for each conversation that is shared, moved into a family project, or in a project given to the family.
 - Everyone reads the Family note, and the model writes there by itself what helps in any conversation, such as an allergy, even from a private one. It is told to keep a present or a surprise in a person's own note. Nothing enforces it.
 
 ## When someone leaves
