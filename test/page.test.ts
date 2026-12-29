@@ -68,6 +68,21 @@ test("the home page is a new chat draft: no conversation, a stream for its sideb
 	assert.ok(page.includes("<title>Mamilou</title>"));
 });
 
+test("every page says that the sign-in ended in the reader's language, with a button that signs in again", async () => {
+	for (const [language, title, detail, action] of [
+		["en", "Your sign-in has ended", "Sign in again to go on. Your draft is kept.", "Sign in"],
+		["fr", "Ta session a expiré", "Reconnecte-toi pour continuer. Ton brouillon est gardé.", "Me reconnecter"],
+	] as const) {
+		const page = await html(ConversationPage({ ...frame, language, labels: {} }));
+		assert.ok(
+			page.includes(
+				`data-signed-out-title="${title}" data-signed-out-detail="${detail}" data-signed-out-action="${action}"`,
+			),
+			language,
+		);
+	}
+});
+
 test("the header title is its own snapshot, so a stored title lands without a reload", async () => {
 	const conversations = [{ id: 1, title: "Groceries", ...MINE, pinned: false, archived: false }] as ChatSummary[];
 	const page = await html(

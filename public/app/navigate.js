@@ -18,6 +18,7 @@ import { startedFrom } from "./composer.js";
 import { pageStream, requestFailed, unanswered } from "./connection.js";
 import { unsaved } from "./forms.js";
 import { say, syncStreams } from "./live.js";
+import { FROM_SCRIPT, request } from "./requests.js";
 import { syncTheme } from "./settings.js";
 import { syncAround, syncThreads } from "./sidebar.js";
 import { enter } from "./transcript.js";
@@ -83,15 +84,15 @@ function forget() {
 	}
 }
 
-// Once the sign-in ended, whoever goes on signs in again first: every view not shown is forgotten, and the one on its
-// way, but for what would be lost with it.
-document.addEventListener("live:down", ({ detail }) => {
-	if (detail?.status === 401 || detail?.status === 403) {
-		kept.replaceChildren(...[...kept.children].filter(holds));
-		ahead.clear();
-		looking?.abort();
-	}
-});
+/**
+ * Once the sign-in ended, whoever goes on signs in again first: every view not shown is forgotten, and the one on its
+ * way, but for what would be lost with it.
+ */
+export function forgetOthers() {
+	kept.replaceChildren(...[...kept.children].filter(holds));
+	ahead.clear();
+	looking?.abort();
+}
 
 /** The view kept of the page at `path`, if one is. */
 function keptAt(path) {
@@ -99,8 +100,10 @@ function keptAt(path) {
 	return [...kept.children].findLast(({ dataset }) => dataset.path === path);
 }
 
-// A request says which page it comes from: its view's, which the reader may have left with documents still on their way.
+// A request of htmx's says that a script makes it (app/requests.js), and which page it comes from: its view's, which the
+// reader may have left with documents still on their way.
 document.addEventListener("htmx:configRequest", ({ detail: { elt, headers } }) => {
+	Object.assign(headers, FROM_SCRIPT);
 	const from = viewOf(elt);
 	if (from !== null) {
 		headers["HX-Current-URL"] = addressOf(from);
@@ -202,7 +205,7 @@ async function ask(path, { signal, priority }) {
 	let response;
 	let html;
 	try {
-		response = await fetch(path, {
+		response = await request(path, {
 			headers: { Accept: "text/html", "App-Shell": "kept" },
 			redirect: "manual",
 			signal,

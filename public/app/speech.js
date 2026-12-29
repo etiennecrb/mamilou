@@ -8,6 +8,8 @@
 // at the bottom of whichever page is open. The answer's button names it (data-speak), and stops it too; a phone's menu
 // presses that button (app/messages.js). One answer is read at a time, the page's (speechSynthesis is), until it ends,
 // is stopped, or the app goes away: the reader goes from page to page as they listen.
+import { fetchFailed } from "./connection.js";
+import { request, SIGN_IN_ENDED } from "./requests.js";
 import { announce } from "./transcript.js";
 import { addressOf, view } from "./view.js";
 
@@ -192,7 +194,7 @@ function speakOnDevice(chunks, language, done) {
  * One request's audio from the cloud voice, decoded; a refusal keeps the server's words when they are for the person.
  */
 async function cloudAudio(lines, { address, controller: { signal } }) {
-	const response = await fetch("/speech", {
+	const response = await request("/speech", {
 		method: "POST",
 		headers: { "HX-Request": "true", "Content-Type": "application/json", "HX-Current-URL": address },
 		body: JSON.stringify({ text: lines.join("\n") }),
@@ -201,7 +203,7 @@ async function cloudAudio(lines, { address, controller: { signal } }) {
 	if (!response.ok) {
 		// The server's words for a limit, a piece too long or the provider; its other answers are not for the person.
 		const words = [409, 413, 424].includes(response.status) ? await response.text() : "";
-		throw Object.assign(new Error(`HTTP ${response.status}`), { words });
+		throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status, words });
 	}
 	return audio.decodeAudioData(await response.arrayBuffer());
 }
@@ -283,7 +285,8 @@ async function speakInCloud(chunks, language, waking) {
 /**
  * The device's voice reads what the cloud voice could not, or the reading stops and says why: in the server's words
  * when the refusal (`reason`) carries them. Why the cloud voice gave up (an HTTP status, audio that would not decode,
- * audio the system stopped) goes to the console, for whoever wonders why the voice changed: never what was read.
+ * audio the system stopped) goes to the console, for whoever wonders why the voice changed: never what was read. A
+ * sign-in that ended is the page's to say, whichever voice reads on.
  */
 function fallBack(chunks, language, reason) {
 	// A piece fetched ahead is not needed any more, nor one halted, which would play over the device's voice once the
@@ -295,12 +298,19 @@ function fallBack(chunks, language, reason) {
 		`read aloud: the cloud voice failed, ${onDevice ? "the device's voice reads on" : "the reading stops"}:`,
 		reason,
 	);
+	const signedOut = reason?.status === SIGN_IN_ENDED;
+	if (signedOut) {
+		fetchFailed(reason);
+	}
 	if (onDevice) {
 		const pieces = chunks.flatMap((lines) => lines.flatMap((line) => chunksOf(line)));
 		reading.utterances = speakOnDevice(pieces, language, () => stop());
 		return;
 	}
 	stop();
+	if (signedOut) {
+		return;
+	}
 	const said = reason?.words || stopControl()?.dataset.failedLabel || "";
 	announce(said);
 	document.getElementById("toaster")?.toast?.({ category: "error", title: said });

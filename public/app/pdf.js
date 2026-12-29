@@ -3,6 +3,7 @@
 // the pages in or near sight hold their pixels, so a long file never runs a phone out of canvas memory. A page is a
 // picture: its text cannot be selected and its links do not open, and the download gives the file itself.
 import { requestFailed } from "./connection.js";
+import { FROM_SCRIPT } from "./requests.js";
 
 const PDF_MAX_PIXELS = 5_000_000;
 let pdfjs;
@@ -119,6 +120,7 @@ export async function showPdf(viewer, box, url, file) {
 		const files = viewer.dataset.pdfjsFiles;
 		shown.task = library.getDocument({
 			...source,
+			httpHeaders: FROM_SCRIPT,
 			wasmUrl: `${files}wasm/`,
 			iccUrl: `${files}iccs/`,
 			standardFontDataUrl: `${files}standard_fonts/`,

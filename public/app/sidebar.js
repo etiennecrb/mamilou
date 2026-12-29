@@ -4,7 +4,7 @@
 import { APPLE_KEYS, motion, plainClick, recall, remember } from "./browser.js";
 import { focusComposer } from "./composer.js";
 import { closeDialog, openDialog, openMenus, openOnLongPress } from "./dialogs.js";
-import { succeeded } from "./forms.js";
+import { refused, succeeded } from "./forms.js";
 import { pageSearch } from "./notes.js";
 import {
 	closePanel,
@@ -356,7 +356,7 @@ projectPick()?.addEventListener("change", () => {
 	error.textContent = error.dataset.firstText ?? error.textContent;
 });
 // The dialog closes once its request succeeds. A refusal (409: a project gone since the page loaded, a name taken) says
-// why in the dialog; no answer, or a server error, gets the toast every request gets.
+// why in the dialog; no answer, a sign-in that ended or a server error gets the toast every request gets.
 let pickingProject;
 document.addEventListener("htmx:afterRequest", (event) => {
 	const creating = event.detail.elt?.id === "project-form";
@@ -371,7 +371,7 @@ document.addEventListener("htmx:afterRequest", (event) => {
 	);
 	if (succeeded(event)) {
 		closeDialog(projectDialog);
-	} else if (error && status >= 400 && status < 500) {
+	} else if (error && refused(status)) {
 		error.dataset.firstText ??= error.textContent;
 		error.textContent = event.detail.xhr?.responseText ?? "";
 		error.hidden = false;

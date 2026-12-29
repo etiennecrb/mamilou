@@ -4,9 +4,10 @@ import { syncAsk } from "./cards.js";
 import { composer, composing, settlePending, syncEmpty, syncSend } from "./composer.js";
 import { succeeded, unsaved } from "./forms.js";
 import { reconnect } from "./live.js";
-import { unfinished } from "./navigate.js";
+import { forgetOthers, unfinished } from "./navigate.js";
 import { applyPageFilter, editingNotes } from "./notes.js";
 import { markOpenNote } from "./panel.js";
+import { SIGN_IN_ENDED } from "./requests.js";
 import { syncThreads, syncTitle } from "./sidebar.js";
 import { enterNew, followNew, holdEnd, reopenDetails, syncBusy } from "./transcript.js";
 import { view } from "./view.js";
@@ -95,8 +96,9 @@ document.addEventListener("live:outdated", (event) => {
 // --- Unreachable ---------------------------------------------------------------------------------------------
 // When Mamilou cannot be reached, a toast says so and stays until she answers again: the device went offline, the
 // page's stream stayed down a few seconds, or a request got no answer, or a proxy's in her place (a gateway error,
-// Cloudflare's included). A server error of her own gets a toast that goes by itself. 4xx answers are the app's own
-// refusals, which the page shows where they belong; the composer says itself that a message could not be sent.
+// Cloudflare's included). Once the sign-in ended, the toast that stays says that instead. A server error of her own gets
+// a toast that goes by itself. Other 4xx answers are the app's own refusals, which the page shows where they belong; the
+// composer says itself that a message could not be sent.
 const toaster = () => document.getElementById("toaster");
 const UNANSWERED = new Set([0, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 /** Whether a request answered with `status` got no answer of Mamilou's: 0 when nothing came back. */
@@ -113,7 +115,7 @@ let streamTimer;
 let resumeTimer;
 // The page's stream errored and has not opened since: down, or trying again.
 let streamFailing = false;
-// The sign-in ended, and the toast says so: once, even to a reader who puts it away.
+// The sign-in ended, and the toast that stays said so, whether it is still there or the reader put it away.
 let signedOut = false;
 // A gateway answered in Mamilou's place during the resume's wait, and nothing has answered since: unlike a request
 // that got no answer while the network woke, that one says she cannot be reached.
@@ -140,14 +142,28 @@ document.addEventListener("click", (event) => {
 	}
 });
 
+/** Whether the toast that stays is there: the reader may have put it away. */
+const isToastUp = () => unreachableToast?.isConnected && unreachableToast.getAttribute("aria-hidden") !== "true";
+
 function showUnreachable() {
-	if (document.visibilityState === "hidden" || resumeTimer !== undefined) {
+	if (document.visibilityState === "hidden" || resumeTimer !== undefined || isToastUp()) {
 		return;
 	}
-	if (unreachableToast?.isConnected && unreachableToast.getAttribute("aria-hidden") !== "true") {
-		return;
-	}
+	signedOut = false;
 	unreachableToast = showToast(navigator.onLine ? "unreachable" : "offline");
+}
+
+/**
+ * Says that the sign-in ended, unless the page loads again for a new one: once, or again to a reader who put that away
+ * and then `asked` for something.
+ */
+function showSignedOut(asked) {
+	if (reloadOnReturn() || (signedOut && (!asked || isToastUp()))) {
+		return;
+	}
+	hideUnreachable();
+	unreachableToast = showToast("signedOut");
+	signedOut = true;
 }
 
 function hideUnreachable() {
@@ -199,10 +215,15 @@ addEventListener("pageshow", (event) => {
 
 /** A request that failed with `status`, 0 when nothing came back. */
 export function requestFailed(status, own = true) {
-	if (!navigator.onLine || unanswered(status)) {
+	// Once the sign-in ended, a proxy that sends the request elsewhere all the same has it fail with no status.
+	if (status === SIGN_IN_ENDED || (signedOut && status === 0)) {
+		forgetOthers();
+		showSignedOut(true);
+	} else if (!navigator.onLine || unanswered(status)) {
 		gatewayFailed ||= resumeTimer !== undefined && status !== 0;
 		showUnreachable();
-		// Once the sign-in ended, nothing gets an answer, while the stream opened before goes on: a new one says why.
+		// The sign-in may have ended, behind a proxy that says so to no script: the stream opened before goes on, and a new
+		// one says why.
 		if (navigator.onLine && status === 0) {
 			setTimeout(reconnect, STREAM_GRACE_MS);
 		}
@@ -256,21 +277,21 @@ document.addEventListener("htmx:afterRequest", (event) => {
 });
 // A stream that reconnects at once, as after a restart or a phone's sleep, says nothing. One that is refused says why.
 document.addEventListener("live:down", (event) => {
+	const { status } = event.detail ?? {};
+	const signInEnded = status === SIGN_IN_ENDED || status === 403;
+	if (signInEnded) {
+		forgetOthers();
+	}
 	if (!pageStream(event)) {
 		return;
 	}
-	const { status } = event.detail ?? {};
 	if (status === 404) {
 		// What the page shows is gone for this reader: deleted, or a conversation its owner made private.
 		view().dataset.over = "";
 		location.assign("/");
-	} else if (status === 401 || status === 403) {
+	} else if (signInEnded) {
 		streamFailing = false;
-		if (!reloadOnReturn() && !signedOut) {
-			hideUnreachable();
-			unreachableToast = showToast("signedOut");
-			signedOut = true;
-		}
+		showSignedOut(false);
 	} else {
 		streamFailing = true;
 		clearTimeout(streamTimer);

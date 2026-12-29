@@ -6,6 +6,7 @@
 import { standalone } from "./browser.js";
 import { newRequestId } from "./composer.js";
 import { answered, fetchFailed, pageStream, serviceWorker } from "./connection.js";
+import { request, SIGN_IN_ENDED } from "./requests.js";
 import { view } from "./view.js";
 
 const appleMobile =
@@ -17,7 +18,7 @@ let pushRegistration;
 
 /** The app's own POST of `fields`, with htmx's header, which every write needs. */
 function postFields(path, fields, init = {}) {
-	return fetch(path, {
+	return request(path, {
 		method: "POST",
 		headers: { "HX-Request": "true" },
 		body: new URLSearchParams(fields),
@@ -111,7 +112,7 @@ async function turnPushOn() {
 		console.error("could not turn notifications on", error);
 		// Permission refused, or the prompt dismissed: Settings says so by itself, or offers to try again.
 		await syncPush(error?.name === "NotAllowedError" ? undefined : "failed");
-		if (error instanceof TypeError) {
+		if (error instanceof TypeError || error?.status === SIGN_IN_ENDED) {
 			fetchFailed(error);
 		}
 	}
@@ -146,8 +147,9 @@ async function testPush() {
 	} catch (error) {
 		console.error("test notification failed", error);
 		await syncPush("failed");
-		// A push service's refusal is the app's answer, said in Settings; no answer at all is said by the toast too.
-		if (error?.status === undefined) {
+		// A push service's refusal is the app's answer, said in Settings; no answer at all, or a sign-in that ended, is said
+		// by the toast too.
+		if (error?.status === undefined || error.status === SIGN_IN_ENDED) {
 			fetchFailed(error);
 		}
 	}

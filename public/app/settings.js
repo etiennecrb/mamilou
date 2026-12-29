@@ -2,6 +2,7 @@
 // module of their own (app/notifications.js).
 import { tellServiceWorker } from "./connection.js";
 import { openDialog } from "./dialogs.js";
+import { refused } from "./forms.js";
 
 // --- Profile picture ---------------------------------------------------------------------------------------
 // A picture picked in Settings goes up as a small square drawn from it: its middle, at most PICTURE_SIZE pixels a
@@ -75,8 +76,8 @@ document.addEventListener("change", (event) => {
 document.addEventListener("htmx:afterRequest", (event) => {
 	const form = event.detail.elt;
 	const status = event.detail.xhr?.status ?? 0;
-	// A 4xx is the app's refusal; no answer, or a server error, gets the toast every request gets.
-	if (form.matches?.("[data-picture-form]") && status >= 400 && status < 500) {
+	// The app's refusal; no answer, a sign-in that ended or a server error gets the toast every request gets.
+	if (form.matches?.("[data-picture-form]") && refused(status)) {
 		pictureRefused(form, true);
 	}
 });
