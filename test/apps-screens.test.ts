@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import { context } from "../src/agent/agent.ts";
+import { context, openAgent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
-import { DEV_APPS_ENDPOINT, DEV_RENDERER_HTML, fauxApps } from "../src/agent/dev-apps.ts";
+import { DEV_APPS_ENDPOINT, DEV_RENDERER_HTML, devCliquet, fauxApps } from "../src/agent/dev-apps.ts";
 import { isStep } from "../src/agent/messages.ts";
 import { FAMILY_APPS } from "../src/extensions/cliquet-apps/apps-service.ts";
 import { callStates, isScreen } from "../src/extensions/conversations/steps.ts";
@@ -259,6 +259,51 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 		const stranger = await read({ view: "list", arguments: {}, role: "admin" });
 		assert.equal(fauxApps.calls.at(-1)?.args.role, "owner", "a role the viewer does not hold is not asked for");
 		assert.equal(stranger.result.structuredContent.relay.fixed.role, "owner");
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a tap on a screen while Cliquet is down says that the apps can't be reached, not that Mamilou can't", async (t) => {
+	t.mock.method(console, "error", () => {});
+	fauxApps.reset();
+	const setup = devCliquet();
+	/** While on: Cliquet answers no call. */
+	let down = false;
+	const agent = await openAgent(undefined, undefined, undefined, {
+		...setup,
+		connect: async (url, headers) => {
+			const connection = await setup.connect?.(url, headers);
+			assert.ok(connection);
+			return {
+				...connection,
+				callTool: async (name, args) => {
+					if (down) {
+						throw new TypeError("fetch failed");
+					}
+					return connection.callTool(name, args);
+				},
+			};
+		},
+	});
+	const app = createApp(agent);
+	const tap = () =>
+		app.fetch(
+			new Request("http://localhost/apps/family/shopping/call", {
+				method: "POST",
+				headers: { "hx-request": "true", "content-type": "application/json" },
+				body: JSON.stringify({
+					name: "screen_call",
+					arguments: { app: "family/shopping", kind: "query", name: "items", arguments: {} },
+				}),
+			}),
+		);
+	try {
+		assert.equal((await tap()).status, 200);
+		down = true;
+		const failed = await tap();
+		assert.equal(await failed.text(), "The apps can't be reached right now. Try again in a moment.");
+		assert.equal(failed.status, 424, "never a gateway's 502, which the page takes for Mamilou being out of reach");
 	} finally {
 		await agent.close();
 	}

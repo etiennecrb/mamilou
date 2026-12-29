@@ -304,7 +304,8 @@ export function appRoutes(app: Hono<Env>): void {
 			if (error instanceof AppsError) {
 				// A builder's panel, for someone the owner turned building off for, says only that.
 				const said = error.text ?? refusalText(languageOf(c), error, "appsNotOwn", "screenBarred");
-				return c.text(said, error.reason === "unreachable" ? 502 : 409);
+				// The service down is a 424, as a voice's is (`voice.tsx`): the page takes a 502 for Mamilou out of reach.
+				return c.text(said, error.reason === "unreachable" ? 424 : 409);
 			}
 			throw error;
 		}

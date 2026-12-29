@@ -124,7 +124,7 @@ test("a request answered 401 has the page say that the sign-in ended, once, and 
 		[[0], ["unreachable", 1], "no answer is Mamilou's to come back"],
 		[[502, 503, 504], ["unreachable", 1], "and so is a gateway's"],
 		[[500], ["failed", 1], "her own error is one"],
-		[[403, 404, 409], [0], "her refusals are said where they belong"],
+		[[403, 404, 409, 424], [0], "her refusals are said where they belong, as is the failure of a service behind her"],
 		[[[403]], ["signedOut", 1], "a stream refused has the page sign in again"],
 	];
 	for (const [round, shown, why] of rounds) {
