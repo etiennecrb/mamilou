@@ -1367,6 +1367,50 @@ async function checkSignedOut({ context, url, name, at, check }) {
 }
 
 /**
+ * A message sent once the sign-in ended goes back to the composer: a toast says to sign in again, nothing blames the
+ * connection, and the text is still there once the toast's link did. The stream opened before goes on, as Cloudflare
+ * Access leaves it, and a request is answered as Access does: 401 when it says that a script makes it, and otherwise
+ * its sign-in page's address, on another site. `context` is one whose requests can be answered.
+ */
+async function checkSignedOutSend({ context, url, name, at, check }) {
+	at("sending once the sign-in ended");
+	const page = await open(context, url);
+	const words = page.locator("#composer textarea");
+	const posts = `**${new URL(url).pathname}/messages`;
+	await page.route(posts, (route) =>
+		route.fulfill(
+			route.request().headers()["x-requested-with"] === "XMLHttpRequest"
+				? { status: 401 }
+				: { status: 302, headers: { location: "https://signin.invalid/" } },
+		),
+	);
+	await words.fill("sent once the sign-in ended");
+	await press(page.locator("#composer [data-send]"));
+	const toasts = page.locator("#toaster .toast:not([aria-hidden=true]) h2");
+	await toasts.waitFor({ timeout: 5000 }).catch(() => {});
+	const said = {
+		toasts: await toasts.allTextContents(),
+		error: await page.locator(".send-error").isVisible(),
+		text: await words.inputValue(),
+	};
+	const title = await page.locator("#toaster").getAttribute("data-signed-out-title");
+	await page.unroute(posts);
+	// Another toast has no link: then the check says which one it was.
+	const again = page.locator("#toaster .toast a");
+	await Promise.all([page.waitForEvent("load"), (await again.count()) > 0 ? press(again) : page.reload()]);
+	const kept = await words.inputValue();
+	check(
+		`${name}: a message sent once the sign-in ended says so, not that the connection failed, and is kept`,
+		said.toasts.join() === title &&
+			!said.error &&
+			[said.text, kept].every((text) => text === "sent once the sign-in ended"),
+		JSON.stringify({ said, kept }),
+	);
+	await words.fill("");
+	await page.close();
+}
+
+/**
  * A page shown again after a while, on a phone that slept say, connects again for what it missed and stays as the
  * reader left it: what they were writing in the open question's card `page` shows, in a message's editor or in a
  * dialog, and an open dialog itself. The transcript it shows is not sent again.
@@ -3943,6 +3987,7 @@ async function sweep(
 	await option.waitFor({ timeout: 15_000 });
 	await checkWaking({ page: asking, name, at, check });
 	await checkSignedOut({ context: unworked, url: asking.url(), name, at, check });
+	await checkSignedOutSend({ context: unworked, url: asking.url(), name, at, check });
 	await option.waitFor({ timeout: 15_000 });
 	await option.click();
 	await idle(asking);

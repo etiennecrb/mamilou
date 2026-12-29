@@ -22,6 +22,7 @@
 
 import { answered, fetchFailed } from "./connection.js";
 import { SCREEN_MAX_HEIGHT, screenHost } from "./mcp-apps.js";
+import { request, SIGN_IN_ENDED } from "./requests.js";
 
 const root = document.documentElement;
 /** What the frame is told the host is. */
@@ -90,12 +91,13 @@ export function showLine(box, text) {
 
 /**
  * Sends `body` to one of the box's routes as JSON, with htmx's header every write needs, and gives its answer. A
- * failure says why, in the route's words when it has some; the page's toast says it too when Mamilou did not answer.
+ * failure says why, in the route's words when it has some; the page's toast says it too when Mamilou did not answer, or
+ * the sign-in ended, whose answer is a proxy's.
  */
 async function send(box, route, body) {
 	let response;
 	try {
-		response = await fetch(route, {
+		response = await request(route, {
 			method: "POST",
 			headers: { "content-type": "application/json", "hx-request": "true" },
 			body: JSON.stringify(body),
@@ -105,10 +107,8 @@ async function send(box, route, body) {
 		throw new Error(box.dataset.failed ?? "No answer.");
 	}
 	if (!response.ok) {
-		const said = await response.text().catch(() => "");
-		if (response.status >= 500) {
-			fetchFailed({ status: response.status });
-		}
+		fetchFailed(response);
+		const said = response.status === SIGN_IN_ENDED ? box.dataset.failed : await response.text().catch(() => "");
 		throw new Error(said || `HTTP ${response.status}`);
 	}
 	return response;
@@ -138,7 +138,7 @@ async function screenOf(src, layout) {
 			JSON.stringify({ view: layout.view, arguments: layout.arguments, ...(layout.role ? { role: layout.role } : {}) }),
 		);
 	}
-	const response = await fetch(url, { headers: { accept: "application/json" } }).then(answered);
+	const response = await request(url, { headers: { accept: "application/json" } }).then(answered);
 	return response.json();
 }
 

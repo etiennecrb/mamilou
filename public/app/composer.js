@@ -6,6 +6,7 @@
 import { mouse } from "./browser.js";
 import { requestFailed } from "./connection.js";
 import { isAnswerForm, succeeded } from "./forms.js";
+import { SIGN_IN_ENDED } from "./requests.js";
 import { enter, followFrom, questions } from "./transcript.js";
 import { chipOf, draggingFiles, sendFile } from "./uploads.js";
 import { addressOf, view, viewOf } from "./view.js";
@@ -440,7 +441,8 @@ document.addEventListener("htmx:afterRequest", (event) => {
 		return;
 	}
 	const successful = succeeded(event);
-	viewOf(form).dataset.sendError = successful ? "false" : "true";
+	// Once the sign-in ended, the page says so (app/connection.js): the connection is not to blame.
+	viewOf(form).dataset.sendError = successful || event.detail.xhr?.status === SIGN_IN_ENDED ? "false" : "true";
 	if (isComposer(form)) {
 		messageAnswered(form, successful);
 	}

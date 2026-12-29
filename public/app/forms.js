@@ -1,5 +1,6 @@
 // Forms: whether the person has changed one since the server sent it, so a live update or a reload knows to wait,
-// whether it answers a card, and whether what it posted succeeded.
+// whether it answers a card, and whether what it posted succeeded or was refused.
+import { SIGN_IN_ENDED } from "./requests.js";
 
 /** Whether the person changed `field` from what the server sent. */
 export function changed(field) {
@@ -19,6 +20,9 @@ export function unsaved(form) {
 		[...form.querySelectorAll("option")].some((option) => option.selected !== option.defaultSelected)
 	);
 }
+
+/** Whether `status` is a refusal of the app's own, whose answer says why: a 4xx, but for a sign-in that ended. */
+export const refused = (status) => status >= 400 && status < 500 && status !== SIGN_IN_ENDED;
 
 /** Whether `element` is a form that answers a card waiting for the person: a question's, or an approval's. */
 export const isAnswerForm = (element) => element?.matches?.("form[data-ask]") === true;

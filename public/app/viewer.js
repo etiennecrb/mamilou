@@ -6,6 +6,7 @@
 import { standalone } from "./browser.js";
 import { answered, fetchFailed } from "./connection.js";
 import { closeDialog, openDialog } from "./dialogs.js";
+import { request } from "./requests.js";
 
 const canShareFiles = (() => {
 	try {
@@ -38,7 +39,7 @@ export function offerFile(box, url, name, downloadable = true) {
 	if (!downloadable || !shareFiles) {
 		return undefined;
 	}
-	const current = fetch(url)
+	const current = request(url)
 		.then(answered)
 		.then((response) => response.blob())
 		.then((blob) => new File([blob], name, { type: blob.type }));

@@ -4,6 +4,7 @@
 // then waits in the composer they said it in. Its bin, or closing the app, discards it.
 import { composer, focusComposer, startedFrom, written } from "./composer.js";
 import { answered, fetchFailed, requestFailed } from "./connection.js";
+import { request, SIGN_IN_ENDED } from "./requests.js";
 import { announce } from "./transcript.js";
 import { addressOf, viewOf } from "./view.js";
 
@@ -227,11 +228,11 @@ async function finished(recording) {
 /**
  * What the server made of `audio`, a `recording`'s: `{ text }`, or `{ message, tone }` to show. The server's refusals
  * and the provider's failure come in its own words, as plain text; anything else, a proxy's page or no answer at all,
- * has none: Mamilou could not be reached.
+ * has none: Mamilou could not be reached. The message is empty once the sign-in ended, which the page says.
  */
 async function transcribe(audio, { form, seconds }) {
 	try {
-		const response = await fetch(TRANSCRIBE_PATH, {
+		const response = await request(TRANSCRIBE_PATH, {
 			method: "POST",
 			body: audio,
 			headers: {
@@ -243,6 +244,10 @@ async function transcribe(audio, { form, seconds }) {
 		});
 		if (response.ok) {
 			return { text: (await answered(response).text()).trim() };
+		}
+		if (response.status === SIGN_IN_ENDED) {
+			requestFailed(response.status);
+			return { message: "" };
 		}
 		if ((response.headers.get("content-type") ?? "").startsWith("text/plain")) {
 			const tone = response.headers.has("Limit-Reached") ? "limit" : "error";

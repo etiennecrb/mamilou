@@ -4,6 +4,7 @@ import { plainClick, recall, remember, standalone } from "./browser.js";
 import { answered, fetchFailed } from "./connection.js";
 import { syncStreams } from "./live.js";
 import { showPdf, stopPdf } from "./pdf.js";
+import { request } from "./requests.js";
 import { mountScreen, relayoutScreen, showLine, unmountScreen } from "./screens.js";
 import { enter } from "./transcript.js";
 import { view } from "./view.js";
@@ -197,7 +198,7 @@ document.addEventListener("view:leave", () => {
 
 /** What the server draws at `path`, for a pane to take in. */
 const markupAt = (path) =>
-	fetch(path)
+	request(path)
 		.then(answered)
 		.then((response) => response.text());
 

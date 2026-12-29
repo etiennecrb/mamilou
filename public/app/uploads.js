@@ -1,5 +1,6 @@
 // Files on their way up, a message's (app/composer.js) or a library's (app/library.js): each goes on its own, as the
 // request body, and the server answers with its chip.
+import { FROM_SCRIPT } from "./requests.js";
 
 /** Whether what is dragged over the page is files. */
 export const draggingFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
@@ -21,7 +22,7 @@ export function sendFile(file, ended, progress, headers = {}) {
 	request.open("POST", "/files");
 	request.setRequestHeader("HX-Request", "true");
 	request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));
-	for (const [name, value] of Object.entries(headers)) {
+	for (const [name, value] of Object.entries({ ...FROM_SCRIPT, ...headers })) {
 		request.setRequestHeader(name, value);
 	}
 	request.send(file);

@@ -9,6 +9,7 @@
 // second with the `status` it was answered, if it was; `live:before` on a part about to be drawn, which a listener may
 // keep from it, then `live:drawn` on it; `live:frame` on the document, once every part that came is drawn; and
 // `live:outdated` when the server is no longer the one the page came from.
+import { request, SIGN_IN_ENDED } from "./requests.js";
 import { view } from "./view.js";
 
 /** How long after a stream went down its first try waits, then each next one twice as long, up to the last. */
@@ -61,9 +62,9 @@ function eventOf(message) {
 
 /**
  * Reads the stream at `address`, asked for with `fields`, calling `opened` once it answers and `came` with each event,
- * until it ends, or `connection` is aborted: a long silence does it too. Gives the status of one that was refused; a
- * sign-in that ended sends the page elsewhere, which counts as 401. An EventSource would say neither why it failed nor
- * that it went silent, and would have its fields in its address.
+ * until it ends, or `connection` is aborted: a long silence does it too. Gives the status of one that was refused; an
+ * answer that sends the page elsewhere asks for a new sign-in, and counts as one that ended. An EventSource would say
+ * neither why it failed nor that it went silent, and would have its fields in its address.
  */
 async function read(address, fields, connection, { opened, came }) {
 	let silence;
@@ -73,7 +74,7 @@ async function read(address, fields, connection, { opened, came }) {
 	};
 	try {
 		heard();
-		const response = await fetch(address, {
+		const response = await request(address, {
 			method: "POST",
 			headers: { "HX-Request": "true" },
 			body: fields,
@@ -81,7 +82,7 @@ async function read(address, fields, connection, { opened, came }) {
 			signal: connection.signal,
 		});
 		if (!response.ok) {
-			return response.type === "opaqueredirect" ? 401 : response.status;
+			return response.type === "opaqueredirect" ? SIGN_IN_ENDED : response.status;
 		}
 		opened();
 		const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
