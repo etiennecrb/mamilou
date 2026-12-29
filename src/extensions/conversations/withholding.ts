@@ -20,6 +20,7 @@ import {
 	type SubmissionId,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { goesOn } from "../../shared/run-steps.ts";
 import { entriesOf } from "../../shared/scan.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { MessageKinds } from "./message-kinds.ts";
@@ -119,9 +120,10 @@ export async function withdrawQueued(
 }
 
 /**
- * Inside a commit, before an input is admitted to idle conversation `id`: withdraw the inputs a failed run left queued
- * (`afterFailedRun: "keep"`), which that input's run would place first, those `refusal` keeps from the model, by their
- * payer; `owner` is the owner's address, whose notice points to the usage page.
+ * Inside a commit, before an input goes to conversation `id`, which no run reads any more: withdraw the inputs still
+ * queued, left by a failed run (`afterFailedRun: "keep"`) or behind one that answered, which start a run before that
+ * input's, those `refusal` keeps from the model, by their payer; `owner` is the owner's address, whose notice points to
+ * the usage page.
  */
 async function withdrawLeftovers(
 	tx: Tx,
@@ -131,7 +133,7 @@ async function withdrawLeftovers(
 	owner: string,
 	at: number,
 ): Promise<void> {
-	if ((await tx.doc(LiveDoc, id)).run !== undefined) {
+	if (goesOn(await tx.doc(LiveDoc, id))) {
 		return;
 	}
 	const thread = await tx.doc(Thread, id);

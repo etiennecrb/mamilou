@@ -69,8 +69,8 @@ export function charging(deps: ChargingDeps) {
 	const listeners = new Set<(level: AlertLevel, month: string) => void>();
 	/**
 	 * The input entry that started each conversation's current run, from the commits that start runs (`pi.live`'s
-	 * `run.first`): read in commit order, so a response is charged to the run it belongs to, even when the commit that
-	 * stores the run's last answer starts the next one.
+	 * `run.first`): read in commit order, so a response is charged to the run it belongs to, even when the next one starts
+	 * before the charge is recorded.
 	 */
 	const starters = new Map<ConversationId, EntryId>();
 	/** The charges, one commit at a time, in the order of the commits that made them. */
@@ -131,7 +131,8 @@ export function charging(deps: ChargingDeps) {
 					}
 				}
 			}
-			// A commit that ends a run and starts the next stores the ended run's answer: charged to the run before it.
+			// A background compaction that lands stores its cost and may start a run with what a failed one left queued: that
+			// cost is the run's before it.
 			for (const [id, usage] of used) {
 				const starter = starters.get(id);
 				later(() => settle(id, usage, starter), "the next start counts it");
@@ -297,7 +298,7 @@ export function charging(deps: ChargingDeps) {
 			harness.snapshot(UsageDoc, id, context),
 			harness.snapshot(LiveDoc, id, context),
 		]);
-		// The run under way, so a commit that ends it and starts the next charges its answer to it.
+		// The run under way, so its answer is charged to it, even when the next one starts before the charge is recorded.
 		const first = live?.run?.first;
 		if (first !== undefined && !starters.has(id)) {
 			starters.set(id, first);

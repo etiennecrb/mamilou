@@ -55,6 +55,7 @@ import { timeText } from "../../shared/zone.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import type { MessageKinds } from "./message-kinds.ts";
 import { isMessageEntry, MESSAGE, type MessageData, withheldAt } from "./message-model.ts";
+import { PutBack, puttingBack } from "./moved-up.ts";
 import { firstMessage } from "./steps.ts";
 import {
 	allRecords,
@@ -447,10 +448,11 @@ function shownText(said: Said, pattern?: RE2JS): string {
 }
 
 /**
- * The `conversation_search` tool, in every conversation, with or without a sandbox. It reads the Harness, which
- * exists by the time a tool runs: `deps` gives it once it is open.
+ * What every conversation has of the conversations, with or without a sandbox: the `conversation_search` tool, and the
+ * hook that puts back in the queue a message moved up that its turn did not read (`moved-up.ts`). The tool reads the
+ * Harness, which exists by the time a tool runs: `deps` gives it once it is open.
  */
-export function conversationSearchExtension(deps: () => ConversationSearchDeps): Extension {
+export function conversationsExtension(deps: () => ConversationSearchDeps): Extension {
 	let reader: Reader | undefined;
 	const tool = defineTool({
 		name: CONVERSATION_SEARCH_TOOL,
@@ -471,5 +473,5 @@ export function conversationSearchExtension(deps: () => ConversationSearchDeps):
 			return { output: [{ type: "text", text }] };
 		},
 	});
-	return defineExtension({ name: "conversations", tools: [tool] });
+	return defineExtension({ name: "conversations", tools: [tool], tasks: [PutBack], hooks: [puttingBack] });
 }

@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { approvalCalls } from "../extensions/approvals/cards.ts";
 import { questionCalls } from "../extensions/questions/ask.ts";
+import { goesOn } from "../shared/run-steps.ts";
 import {
 	type Apart,
 	closedCalls,
@@ -64,10 +65,13 @@ export function keptIn({ docs }: Docs): Kept {
 	return { live: docs["pi.live"] as LiveState | undefined, asked: Object.fromEntries(asked) as AskedState };
 }
 
-/** Whether a run is going, which shows the Stop button: not one at rest, which waits for the person as when it is over. */
+/**
+ * Whether a run is going, which shows the Stop button: not one that answered, nor one at rest, which waits for the person
+ * as when it is over.
+ */
 export function isBusy(view: Docs): boolean {
 	const kept = keptIn(view);
-	return kept.live?.run !== undefined && !restsIn(kept);
+	return goesOn(kept.live) && !restsIn(kept);
 }
 
 /** What the cards of the calls `asked` keeps show, by the call: a call that waits, or runs, has no result to say it. */
@@ -187,7 +191,7 @@ export function openCards(
 		async closing(tx: Tx, id: ConversationId): Promise<{ rests: boolean; close(apart: boolean): void } | undefined> {
 			const live = await tx.doc(LiveDoc, id);
 			// Nothing waits in a turn that is over, and a commit that opens a document stores it.
-			if (live.run === undefined) {
+			if (!goesOn(live)) {
 				return undefined;
 			}
 			const cards = await Promise.all(askers.map((asker) => asker.closing(tx, id)));

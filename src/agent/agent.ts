@@ -647,7 +647,7 @@ export async function openAgent(
 			switchModel: choices.switchIn,
 		},
 	});
-	// What a run that fails leaves waiting for a run of its own (`left-queued.ts`).
+	// What a run that fails leaves waiting (`left-queued.ts`).
 	const left = leftQueued({
 		harness,
 		onCommit: watched.onCommit,

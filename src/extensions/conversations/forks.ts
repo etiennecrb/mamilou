@@ -5,6 +5,7 @@
 // `fork-making.ts` makes the fork.
 
 import { AgentDoc, type Conversation, type ConversationId, type EntryId, LiveDoc } from "@earendil-works/pi-durable";
+import { goesOn } from "../../shared/run-steps.ts";
 import { entriesOf, entryOf, firstEntry } from "../../shared/scan.ts";
 import type { ConversationsNeeds } from "./conversations-needs.ts";
 import { removedKey, removedKeys } from "./files.ts";
@@ -42,7 +43,7 @@ export function forkings(deps: ForkDeps) {
 
 	/** Whether an answer is being written in conversation `id`: at rest on its cards, it may be forked, as when it is over. */
 	const answering = async (id: ConversationId) =>
-		(await harness.snapshot(LiveDoc, id, context))?.run !== undefined && !(await deps.cards.rests(id));
+		goesOn(await harness.snapshot(LiveDoc, id, context)) && !(await deps.cards.rests(id));
 
 	/** Whether a routine's run has not ended yet in conversation `id`: it may wait for an answer of its person's. */
 	async function inRun(id: ConversationId): Promise<boolean> {

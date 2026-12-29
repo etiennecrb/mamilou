@@ -184,6 +184,8 @@ test("in a shared conversation another person answers, as themselves: both hear 
 			const { answer, by } = (said[0]?.data ?? {}) as Partial<AnsweredData>;
 			assert.ok((answer === "once" && by === ZOE) || (answer === "refuse" && by === OWNER));
 
+			const ended = () => pushed.filter(({ urgency }) => urgency === "normal").length;
+			await until(() => ended() === (by === ZOE ? 2 : 1), "who hears how the first turn ended");
 			const before = pushed.length;
 			await me.send(conversation, { text: "add soap", files: [] }, "approvals-soap", "en");
 			await until(async () => (await listed(zoe, conversation.id)).waiting, "the next card");

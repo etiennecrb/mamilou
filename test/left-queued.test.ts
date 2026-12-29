@@ -7,14 +7,17 @@ import { setImmediate as turn } from "node:timers/promises";
 import { type CommitPublication, type ConversationId, type Harness, LiveDoc } from "@earendil-works/pi-durable";
 import { leftQueued } from "../src/agent/left-queued.ts";
 
-test("what a failed run left waits for the answers to be watched after a start, then for the failure to be told", async () => {
+test("what a failed run left waits for the answers to be watched after a start; what was moved up into it then goes back in the queue, and the rest waits for the failure to be told", async () => {
 	const id = 1 as ConversationId;
 	const failed = { runFailure: { inputs: [7] } };
 	const told = Promise.withResolvers<void>();
 	const steps: string[] = [];
 	let commit: (publication: CommitPublication) => void = () => {};
 	const left = leftQueued({
-		harness: { snapshot: async () => failed } as unknown as Harness,
+		harness: {
+			snapshot: async () => failed,
+			commit: async () => void steps.push("putting back"),
+		} as unknown as Harness,
 		onCommit: (listener) => {
 			commit = listener;
 		},
@@ -34,8 +37,8 @@ test("what a failed run left waits for the answers to be watched after a start, 
 	assert.deepEqual(steps, [], "a run a restart carried on failed before its answer was watched");
 	await left.resume([]);
 	await turn();
-	assert.deepEqual(steps, ["telling 7"]);
+	assert.deepEqual(steps, ["putting back", "telling 7"]);
 	told.resolve();
 	await turn();
-	assert.deepEqual(steps, ["telling 7", "started"]);
+	assert.deepEqual(steps, ["putting back", "telling 7", "started"]);
 });

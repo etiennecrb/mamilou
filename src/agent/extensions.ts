@@ -7,7 +7,7 @@ import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { config } from "../config.ts";
 import { appsExtension } from "../extensions/cliquet-apps/apps-prompt.ts";
 import { APPS_EXTENSION, FAMILY_APPS } from "../extensions/cliquet-apps/apps-service.ts";
-import { conversationSearchExtension } from "../extensions/conversations/conversation-search.ts";
+import { conversationsExtension } from "../extensions/conversations/conversation-search.ts";
 import { ASSETS_DIR, keepAsset } from "../extensions/conversations/files.ts";
 import { audienceOf, threadOwner, threadState } from "../extensions/conversations/threads.ts";
 import { commonsExtension } from "../extensions/images/commons.ts";
@@ -63,7 +63,7 @@ type AppExtensionsDeps = {
 		/** What loading a skill brings to its conversation (`apps-making.ts`). */
 		brings: SkillsNeeds["brings"];
 		/** What the search of past conversations reads. */
-		search: Parameters<typeof conversationSearchExtension>[0];
+		search: Parameters<typeof conversationsExtension>[0];
 	};
 };
 
@@ -94,11 +94,11 @@ export function appExtensions(deps: AppExtensionsDeps) {
 	);
 	// Notes and routines need nothing but their documents, so every conversation has them, with or without a sandbox.
 	const notes = install(notesExtension(notesNeeds));
-	const search = install(conversationSearchExtension(later.search));
+	const conversations = install(conversationsExtension(later.search));
 	const routines = install(routinesExtension(deps.routines, { tasks: routineTasks, carryOut: later.carryOut }));
 	// The family's limits, which keep an input from the model once a cap is reached (`caps.ts`).
 	const limits = install(limitsExtension(usage));
-	const head = [assistant, questions, plan, people, notes, search, routines, limits];
+	const head = [assistant, questions, plan, people, notes, conversations, routines, limits];
 	// No conversation has it: it only names what is stored.
 	install(notificationsExtension());
 

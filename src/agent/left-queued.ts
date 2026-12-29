@@ -1,6 +1,8 @@
-// The messages a failed run leaves waiting for a run of their own: another person's, which may not be read in it. Pi
-// Durable keeps the queue as it is after a failure, so each is started here, once what the failure had to say was said,
-// since what a run that starts clears is what tells it (`joinedFailed` in `answer-watch.ts`).
+// The messages a failed run leaves waiting. Pi Durable keeps the queue as it is after a failure and calls no hook that
+// may change it, so what the app does with it is done here. First the messages moved up into that run and not read go
+// back in the queue, to be sent now again or to have a run of their own (`moved-up.ts`). Then each that waited for a
+// run of its own, another person's, which may not be read in the one that failed, is started, once what the failure had
+// to say was said, since what a run that starts clears is what tells it (`joinedFailed` in `answer-watch.ts`).
 
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
@@ -11,6 +13,7 @@ import {
 	type LiveState,
 	type SubmissionId,
 } from "@earendil-works/pi-durable";
+import { putBack } from "../extensions/conversations/moved-up.ts";
 
 const context = BACKGROUND_CONTEXT;
 
@@ -27,7 +30,7 @@ type LeftQueuedDeps = {
 };
 
 /**
- * Follow the runs that fail. Nothing starts before `resume`, called once the answers a restart left are watched again,
+ * Follow the runs that fail. Nothing is done before `resume`, called once the answers a restart left are watched again,
  * for a run it carried on may fail first; it does the same for the runs that failed before, in conversations `ids`.
  */
 export function leftQueued({ harness, onCommit, reported, start, logFailure }: LeftQueuedDeps) {
@@ -36,6 +39,7 @@ export function leftQueued({ harness, onCommit, reported, start, logFailure }: L
 	async function startNext(id: ConversationId): Promise<void> {
 		try {
 			await watching.promise;
+			await harness.commit((tx) => putBack(tx, id), context);
 			const failure = (await harness.snapshot(LiveDoc, id, context))?.runFailure;
 			if (failure !== undefined) {
 				await reported(failure.inputs);

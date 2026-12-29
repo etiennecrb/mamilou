@@ -28,7 +28,7 @@ import { FAUX_MODELS } from "../src/config.ts";
 import { SCREEN_MESSAGE } from "../src/extensions/cliquet-apps/apps-model.ts";
 import {
 	CONVERSATION_SEARCH_TOOL,
-	conversationSearchExtension,
+	conversationsExtension,
 } from "../src/extensions/conversations/conversation-search.ts";
 import { isMessageEntry, MESSAGE } from "../src/extensions/conversations/message-model.ts";
 import { firstMessage } from "../src/extensions/conversations/steps.ts";
@@ -123,7 +123,7 @@ function say(harness: Harness, id: ConversationId, text: string, by?: string, wh
 
 /** The search's tool, reading `harness`, its transcripts through `reading` when given. */
 function searchTool(harness: Harness, reading = harness) {
-	const extension = conversationSearchExtension(() => ({
+	const extension = conversationsExtension(() => ({
 		harness: reading,
 		lastMessageOf: (id) => lastMessageOf(harness, id),
 		timeZone: ZONE,
@@ -752,7 +752,7 @@ test("a search reads only what is new in a transcript, keeps a withheld message 
 });
 
 test("conversation_search takes only its own arguments, within their bounds", () => {
-	const tool = conversationSearchExtension(() => {
+	const tool = conversationsExtension(() => {
 		throw new Error("not called");
 	}).tools?.[0];
 	assert.ok(tool);
