@@ -36,12 +36,14 @@ It does the same with the apps your family shares. Say that you bought the milk,
 
 </div>
 
-![A question: Share "My runs, every Monday" with the family? Everyone will read all of it, from the start, and can write in it. The buttons are Share and Cancel.](images/share-light.webp#only-light){ .phone width=780 height=516 loading=lazy }
-![A question: Share "My runs, every Monday" with the family? Everyone will read all of it, from the start, and can write in it. The buttons are Share and Cancel.](images/share-dark.webp#only-dark){ .phone width=780 height=516 loading=lazy }
+![A question: Share "My runs, every Monday" with the family? Everyone will read all of it, from the start, and can write in it. That includes what Mamilou read to answer, such as a note of yours or another conversation. The buttons are Share and Cancel.](images/share-light.webp#only-light){ .phone width=780 height=574 loading=lazy }
+![A question: Share "My runs, every Monday" with the family? Everyone will read all of it, from the start, and can write in it. That includes what Mamilou read to answer, such as a note of yours or another conversation. The buttons are Share and Cancel.](images/share-dark.webp#only-dark){ .phone width=780 height=574 loading=lazy }
 
-Everyone then reads the whole conversation, from its first message, and can write in it under their own name. They can also open each step, and see what Mamilou read there, such as a note of your own. If any of this isn't for everyone, start a new conversation and share that one.
+Everyone then reads the whole conversation, from its first message, and can write in it under their own name. They can also open each step, and see what Mamilou read there, such as a note of your own or a message from another of your conversations, even when its answer doesn't mention it. If any of this isn't for everyone, start a new conversation and share that one.
 
 **Make private**, in the same menu, takes it back.
+
+A conversation that you move into a family project opens to everyone in the same way, its steps included. So do all those of a project that you give to the family.
 
 ## Who Mamilou answers
 

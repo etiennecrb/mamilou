@@ -795,9 +795,10 @@ const en = {
 	removeFromProject: "Remove from the project",
 	share: "Share with the family",
 	unshare: "Make private",
-	shareQuestion: "Share “{title}” with the family? Everyone will read all of it, from the start, and can write in it.",
+	shareQuestion:
+		"Share “{title}” with the family? Everyone will read all of it, from the start, and can write in it. That includes what {assistant} read to answer, such as a note of yours or another conversation.",
 	shareQuestionProject:
-		"Share “{title}” with the family? Everyone will read all of it, from the start, and can write in it. It leaves its project, whose note and documents stay yours.",
+		"Share “{title}” with the family? Everyone will read all of it, from the start, and can write in it. That includes what {assistant} read to answer, such as a note of yours or another conversation. The conversation leaves its project, whose note and documents stay yours.",
 	shareConfirm: "Share",
 	unshareQuestion: "Make “{title}” private? Nobody else will read it any more.",
 	unshareQuestionProject:
@@ -808,10 +809,11 @@ const en = {
 	branchedFrom: "Branched from {title}",
 	branchedShort: "Branch",
 	sharedWithFamily: "Shared with the family",
-	familyProjectHint: "In a family project, it is shared with the family, and its files too.",
+	familyProjectHint:
+		"In a family project, it is shared with the family, and its files too. That includes what {assistant} read to answer, such as a note of yours or another conversation.",
 	shareProject: "Give to the family",
 	shareProjectQuestion:
-		"Give {title} to the family? Everyone will read its note, its documents and all its conversations, and write in them. Its scheduled tasks become the family’s. This can’t be undone.",
+		"Give {title} to the family? Everyone will read its note, its documents and all its conversations, and write in them. That includes what {assistant} read to answer, such as another note of yours or a conversation outside the project. Its scheduled tasks become the family’s. This can’t be undone.",
 	shareProjectConfirm: "Give it",
 	projectFamilysLine: "The family's: everyone reads its note, its documents and its conversations, and writes in them.",
 	projectYoursLine: "Yours: no one else reads it.",
@@ -1748,9 +1750,9 @@ const fr: Record<MessageKey, string> = {
 	share: "Partager avec la famille",
 	unshare: "Rendre privée",
 	shareQuestion:
-		"Partager « {title} » avec la famille ? Tout le monde la lira en entier, depuis le début, et pourra y écrire.",
+		"Partager « {title} » avec la famille ? Tout le monde la lira en entier, depuis le début, et pourra y écrire. Cela comprend ce que {assistant} a lu pour répondre, comme une de tes notes ou une autre conversation.",
 	shareQuestionProject:
-		"Partager « {title} » avec la famille ? Tout le monde la lira en entier, depuis le début, et pourra y écrire. Elle quitte son projet, dont la note et les documents restent à toi.",
+		"Partager « {title} » avec la famille ? Tout le monde la lira en entier, depuis le début, et pourra y écrire. Cela comprend ce que {assistant} a lu pour répondre, comme une de tes notes ou une autre conversation. La conversation quitte son projet, dont la note et les documents restent à toi.",
 	shareConfirm: "Partager",
 	unshareQuestion: "Rendre « {title} » privée ? Personne d’autre ne la lira plus.",
 	unshareQuestionProject:
@@ -1761,10 +1763,11 @@ const fr: Record<MessageKey, string> = {
 	branchedFrom: "Branche de « {title} »",
 	branchedShort: "Branche",
 	sharedWithFamily: "Partagée avec la famille",
-	familyProjectHint: "Dans un projet de la famille, elle est partagée avec la famille, et ses fichiers aussi.",
+	familyProjectHint:
+		"Dans un projet de la famille, elle est partagée avec la famille, et ses fichiers aussi. Cela comprend ce que {assistant} a lu pour répondre, comme une de tes notes ou une autre conversation.",
 	shareProject: "Partager avec la famille",
 	shareProjectQuestion:
-		"Partager {title} avec la famille ? Tout le monde lira sa note, ses documents et toutes ses conversations, et pourra y écrire. Ses tâches programmées deviennent celles de la famille. C’est définitif.",
+		"Partager {title} avec la famille ? Tout le monde lira sa note, ses documents et toutes ses conversations, et pourra y écrire. Cela comprend ce que {assistant} a lu pour répondre, comme une autre de tes notes ou une conversation hors du projet. Ses tâches programmées deviennent celles de la famille. C’est définitif.",
 	shareProjectConfirm: "Partager",
 	projectFamilysLine: "À la famille : tout le monde lit sa note, ses documents et ses conversations, et y écrit.",
 	projectYoursLine: "À toi : personne d’autre ne le lit.",

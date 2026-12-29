@@ -21,6 +21,22 @@ test("no copy writes the assistant's name in, which the family may change", () =
 	}
 });
 
+test("wherever a private conversation opens to the family, the copy says that what the assistant read goes with it", () => {
+	const opens = ["shareQuestion", "shareQuestionProject", "shareProjectQuestion", "familyProjectHint"] as const;
+	for (const key of opens) {
+		assert.match(
+			messages.en[key],
+			/That includes what \{assistant\} read to answer, such as .*note.* conversation/,
+			key,
+		);
+		assert.match(
+			messages.fr[key],
+			/Cela comprend ce que \{assistant\} a lu pour répondre, comme .*notes? .*conversation/,
+			key,
+		);
+	}
+});
+
 test("the French copy is written with typographic apostrophes", () => {
 	for (const text of Object.values(messages.fr)) {
 		assert.doesNotMatch(text, /'/);
