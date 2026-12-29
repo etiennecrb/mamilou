@@ -79,7 +79,7 @@ import { routineClocks } from "../extensions/routines/routine-clock.ts";
 import { nextDue, type Rule } from "../extensions/routines/routine-rules.ts";
 import { routineRuns } from "../extensions/routines/routine-runs.ts";
 import { routineApprovals } from "../extensions/routines/routine-tools.ts";
-import { type Sandbox, sandboxState } from "../extensions/sandbox/sandbox.ts";
+import { markUnused, type Sandbox, sandboxState } from "../extensions/sandbox/sandbox.ts";
 import { loadSkills, offeredSkills } from "../extensions/skills/skills.ts";
 import { budgetAlerts } from "../extensions/usage/budget-alerts.ts";
 import { type ConversationCost, ledger } from "../extensions/usage/usage.ts";
@@ -421,8 +421,12 @@ export async function openAgent(
 			onReport: (report) => console.error(`[pi-durable] ${report.kind}`, report.error),
 			// A test's clock; the clocks' sleeps are stored on it.
 			...(clock === undefined ? {} : { now: clock.now, setTimer: clock.setTimer }),
-			// Every conversation counts its spend from the commit that makes it (`usage-model.ts`).
-			conversationCreated: (tx, conversation) => startSpend(tx, conversation.id),
+			// From the commit that makes it, every conversation counts its spend (`usage-model.ts`), and its folder in the
+			// sandbox is marked to be emptied before its first command (`sandbox.ts`).
+			conversationCreated: async (tx, { id }) => {
+				await startSpend(tx, id);
+				await markUnused(tx, id);
+			},
 		},
 		context,
 	);

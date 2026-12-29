@@ -577,8 +577,10 @@ const PURGE_SCHEMA_VERSION = 3;
  *
  * The marks are read through Pi Durable's storage API, and the rows go in one transaction on a connection with
  * `secure_delete` (`openDatabase`), so the erased text is overwritten rather than left in free pages. Ids are never
- * minted twice, so a deleted thread's URL does not open another conversation; the one exception is the root's id, 1,
- * when every conversation is gone and the next start creates an empty root again. Returns the ids that were erased.
+ * minted twice, so a deleted thread's URL does not open another conversation, with two exceptions. The root's id, 1,
+ * comes back when every conversation is gone and the next start creates an empty root again. And a database restored
+ * from a copy mints again the ids it had given since the copy was made: a new conversation's folder in the sandbox may
+ * then hold another's files, and is emptied first (`UnusedFolder` in `sandbox.ts`). Returns the ids that were erased.
  */
 export async function purgeDeleted(path: string, runTask: ConversationsNeeds["runTask"]): Promise<ConversationId[]> {
 	const context = BACKGROUND_CONTEXT;

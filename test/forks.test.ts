@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import {
 	AssistantEntry,
 	CompactionEntry,
@@ -38,7 +39,7 @@ import { Fork, Thread } from "../src/extensions/conversations/threads.ts";
 import { viewState, wholeView } from "../src/extensions/conversations/transcript.ts";
 import { NotesSeen } from "../src/extensions/notes/notes.ts";
 import { offerRunTools } from "../src/extensions/routines/routines.ts";
-import { sandboxState } from "../src/extensions/sandbox/sandbox.ts";
+import { sandboxState, unusedFolders } from "../src/extensions/sandbox/sandbox.ts";
 import { ARTIFACT_TOOL, workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { openFileStore } from "../src/shared/file-store.ts";
 import { scriptedModels } from "./scripted-model.ts";
@@ -973,5 +974,34 @@ test("a last message whose answer failed may be asked again by its writer, in a 
 		assert.equal((await my.forkMarks(againId)).versions?.[(await entriesOf(again))[0]?.id ?? 0]?.count, 2);
 	} finally {
 		await agent.close();
+	}
+});
+
+test("a new conversation and its branch are marked, though there is no sandbox yet whose folders to empty", async () => {
+	const agent = await openAgent(undefined, scriptedModels({ "a new thread": fauxAssistantMessage("Done.") }));
+	let ids: ConversationId[];
+	try {
+		const my = agent.as(OWNER);
+		const source = await my.get(await my.start({ text: "a new thread", files: [] }, "marked-source", "en"));
+		assert.ok(source);
+		const last = (await answered(source, 1)).at(-1);
+		assert.ok(last);
+		ids = [source.id, await my.branch(source, last.id)];
+	} finally {
+		await agent.close();
+	}
+	const harness = await Harness.open(
+		await openNodeSqliteStorage(DATABASE),
+		{ models: scriptedModels({}).models, registry: createRegistry() },
+		context,
+	);
+	try {
+		const { isUnused, onEmptied } = unusedFolders(harness, context);
+		const marks = () => Promise.all(ids.map(isUnused));
+		assert.deepEqual(await marks(), [true, true]);
+		await onEmptied(ids[0] as ConversationId);
+		assert.deepEqual(await marks(), [false, true], "each has its own");
+	} finally {
+		await harness.close(context);
 	}
 });

@@ -31,6 +31,8 @@ const IDLE_MS = 1500;
 const skills = sandboxFiles(await loadSkills(SKILLS_DIR));
 
 const opened: Sandbox[] = [];
+/** The conversations that never used their folder, as the database marks them. */
+const unused = new Set<ConversationId>();
 function open(options: { owner?: string; forget?: number[] } = {}): Sandbox {
 	const sandbox = openDockerSandbox({
 		socket,
@@ -38,6 +40,8 @@ function open(options: { owner?: string; forget?: number[] } = {}): Sandbox {
 		name,
 		owner: options.owner ?? owner,
 		forget: (options.forget ?? []) as ConversationId[],
+		isUnused: async (id) => unused.has(id),
+		onEmptied: async (id) => void unused.delete(id),
 		skills,
 		idleMs: IDLE_MS,
 	});
@@ -252,6 +256,25 @@ test("an idle conversation's container is removed, and its folder stays for the 
 	}
 	assert.deepEqual(await containers(), [], "every container went once its daemon was idle");
 	assert.equal((await sh(env(1), "cat notes/today.md")).out, "one\ntwo");
+});
+
+test("a new conversation finds its folder empty, whoever had its number before, and keeps its files after a restart", {
+	skip,
+}, async () => {
+	const nine = async (command: string) => {
+		const sandbox = open();
+		try {
+			return await sh(sandbox.env({ conversationId: 9 as ConversationId, read: {} as never }), command);
+		} finally {
+			sandbox.close();
+		}
+	};
+	const before = await nine("mkdir -p trip && echo surprise > trip/plan.txt && chmod 500 trip && ls -A");
+	assert.deepEqual(before, { code: 0, out: "trip" });
+	unused.add(9 as ConversationId);
+	assert.deepEqual(await nine("ls -A; stat -c '%u %a' .; echo mine > note.txt"), { code: 0, out: "100009 700" });
+	assert.equal(unused.size, 0);
+	assert.deepEqual(await nine("ls -A"), { code: 0, out: "note.txt" });
 });
 
 test("a start removes erased conversations' folders, and another database cannot use the volumes", {
