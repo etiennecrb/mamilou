@@ -119,6 +119,28 @@ exec unshare --net --mount --pid --fork --mount-proc /bin/bash -c "$inner" enter
 `;
 
 /**
+ * What removes conversation `$id` from the Sprite: its processes, its files, then its user and its folders, in that
+ * order, so that one cut short leaves its user, its group or a folder to say so. With none of these there is nothing to
+ * remove, and the walk of the disk is skipped: the launcher makes the user before anything runs as it, and only this
+ * removes it, after its files. One at a time for each conversation: a run the app gave up on may go on in the Sprite, and
+ * must be over before the daemon that follows the next one starts. The locks are in a folder only root opens, since
+ * whoever can read a file can keep it locked.
+ */
+const ERASE = `	exec 9> "/opt/mamilou/emptying/$id"
+	flock 9
+	if getent passwd "c$id" >/dev/null || getent group "c$id" >/dev/null || [ -e "/work/$id" ] || [ -e "/work/.tmp/$id" ]; then
+		pkill -KILL -u "c$id" || true
+		# What it left anywhere else on the disk, a world-writable folder the launcher does not make private: its ID, and
+		# so its uid, can come back, and the conversation that gets it must not find these.
+		find / -xdev -uid "$((100000 + id))" -delete 2>/dev/null || true
+		# A folder of its that holds another's file cannot go: it becomes root's.
+		find / -xdev -uid "$((100000 + id))" -exec chown root:root {} + 2>/dev/null || true
+		if getent passwd "c$id" >/dev/null; then userdel -f "c$id"; fi
+		if getent group "c$id" >/dev/null; then groupdel "c$id"; fi
+		rm -rf -- "/work/$id" "/work/.tmp/$id"
+	fi`;
+
+/**
  * Run as root once per process: the directories, the launcher, the owner marker, and the removal of erased
  * conversations. `$1` is the launcher in base64, `$2` this database's owner ID, and the rest the IDs of conversations
  * the thread purge erased, whose user and directory go, and whose processes are killed. It prints the version of the
@@ -128,6 +150,7 @@ exec unshare --net --mount --pid --fork --mount-proc /bin/bash -c "$inner" enter
  */
 export const SETUP_SCRIPT = `set -euo pipefail
 install -d -o root -g root -m 0755 /opt/mamilou /opt/mamilou/bin
+install -d -o root -g root -m 0700 /opt/mamilou/emptying
 install -d -o root -g root -m 0711 /work
 chmod 0700 /home/sprite
 if [ -e /opt/mamilou/owner ] && [ "$(cat /opt/mamilou/owner)" != "$2" ]; then
@@ -141,15 +164,7 @@ mv -f /opt/mamilou/bin/enter.new /opt/mamilou/bin/enter
 shift 2
 for id in "$@"; do
 	case $id in '' | *[!0-9]*) continue ;; esac
-	pkill -KILL -u "c$id" || true
-	# What it left anywhere else on the disk, a world-writable folder the launcher does not make private: its ID, and so
-	# its uid, can come back, and the conversation that gets it must not find these.
-	find / -xdev -uid "$((100000 + id))" -delete 2>/dev/null || true
-	# A folder of its that holds another's file cannot go: it becomes root's.
-	find / -xdev -uid "$((100000 + id))" -exec chown root:root {} + 2>/dev/null || true
-	if getent passwd "c$id" >/dev/null; then userdel -f "c$id"; fi
-	if getent group "c$id" >/dev/null; then groupdel "c$id"; fi
-	rm -rf -- "/work/$id" "/work/.tmp/$id"
+${ERASE}
 done
 # A folder every user may write in is one two conversations would share. The launcher gives each its own /tmp, /var/tmp,
 # /dev/shm and /run/lock, and covers the others the image has (Ubuntu 26.04's /var/lib/pebble/default), listed here: the
@@ -161,16 +176,33 @@ mv -f ${SHARED_FOLDERS}.new ${SHARED_FOLDERS}
 cat ${SANDBOX_SKILLS_DIR}/.version 2>/dev/null || true
 `;
 
+/** What the scripts after the setup check first: `$1` is this database's owner ID. */
+const OWNER_CHECK = `set -euo pipefail
+if [ "$(cat /opt/mamilou/owner 2>/dev/null || true)" != "$1" ]; then
+	echo "this Sprite belongs to another Mamilou database" >&2
+	exit ${OTHER_OWNER}
+fi`;
+
+/**
+ * Run as root before a new conversation's first daemon: whatever is in the Sprite under its ID, `$2`, is another's, and
+ * goes as an erased conversation's does (`UnusedFolder` in `sandbox.ts`). Nearly always there is nothing.
+ */
+export const EMPTY_SCRIPT = `${OWNER_CHECK}
+id=$2
+case $id in '' | *[!0-9]*)
+	echo "not a conversation id: $id" >&2
+	exit 64
+	;;
+esac
+${ERASE}
+`;
+
 /**
  * Run as root after the setup, only when the skills in place are not this version: stdin is the skills as a tar
  * archive, unpacked beside the installed ones and swapped in. `$1` is this database's owner ID, checked again, and `$2`
  * the version, written beside them.
  */
-export const SKILLS_SCRIPT = `set -euo pipefail
-if [ "$(cat /opt/mamilou/owner 2>/dev/null || true)" != "$1" ]; then
-	echo "this Sprite belongs to another Mamilou database" >&2
-	exit ${OTHER_OWNER}
-fi
+export const SKILLS_SCRIPT = `${OWNER_CHECK}
 skills=${SANDBOX_SKILLS_DIR}
 rm -rf "$skills.new" "$skills.old"
 install -d -o root -g root -m 0755 "$skills.new"
@@ -204,6 +236,7 @@ export function openSpriteSandbox(options: SpriteSandboxOptions): Sandbox {
 	return conversationSandbox(options, {
 		where: `Sprite ${sprite.name}`,
 		prepare: (forget) => prepare(client, sprite, options.owner, forget, skills),
+		empty: (id) => empty(sprite, options.owner, id),
 		open: (id, token) => openDaemonAs(sprite, deploy, id, token),
 		env: (id, connection) => new SandboxEnv({ sprite, connection, cwd: conversationDir(id) }),
 	});
@@ -226,17 +259,7 @@ async function prepare(
 	await ensureExists(client, name);
 	await sprite.updateNetworkPolicy(DENY_ALL);
 	const launcher = Buffer.from(ENTER_SCRIPT).toString("base64");
-	const setup = await run(sprite, "sudo", [
-		"-n",
-		"bash",
-		"-c",
-		SETUP_SCRIPT,
-		"setup",
-		launcher,
-		owner,
-		...forget.map(String),
-	]);
-	checkExit(name, "setting up", setup);
+	const setup = await runAsRoot(sprite, "setup", "setting up", SETUP_SCRIPT, [launcher, owner, ...forget.map(String)]);
 	if (setup.stderr.includes(NO_PYTHON)) {
 		console.warn(
 			`sandbox: Sprite ${name} has no ${PYTHON_DIR}, so the skills' Python libraries are missing: run scripts/sprite.sh bootstrap ${name}`,
@@ -245,22 +268,32 @@ async function prepare(
 	if (setup.stdout.trim() === skills.version) {
 		return;
 	}
-	const upload = await run(
-		sprite,
-		"sudo",
-		["-n", "bash", "-c", SKILLS_SCRIPT, "skills", owner, skills.version],
-		skills.archive,
-	);
-	checkExit(name, "installing the skills in", upload);
+	const args = [owner, skills.version];
+	await runAsRoot(sprite, "skills", "installing the skills in", SKILLS_SCRIPT, args, skills.archive);
 }
 
-function checkExit(name: string, doing: string, result: { exitCode: number; stderr: string }): void {
+/** Remove what the Sprite holds under the ID of conversation `id`, which never ran anything there. */
+async function empty(sprite: Sprite, owner: string, id: ConversationId): Promise<void> {
+	await runAsRoot(sprite, "empty", "emptying a folder in", EMPTY_SCRIPT, [owner, String(id)]);
+}
+
+/** Run one of the scripts above as root, `step` its `$0`; `doing` names it in the error a failure throws. */
+async function runAsRoot(
+	sprite: Sprite,
+	step: string,
+	doing: string,
+	script: string,
+	args: string[],
+	input?: Buffer,
+): Promise<{ stdout: string; stderr: string }> {
+	const result = await run(sprite, "sudo", ["-n", "bash", "-c", script, step, ...args], input);
 	if (result.exitCode === OTHER_OWNER) {
-		throw new Error(`Sprite ${name} belongs to another Mamilou database: give this one its own SPRITE_NAME`);
+		throw new Error(`Sprite ${sprite.name} belongs to another Mamilou database: give this one its own SPRITE_NAME`);
 	}
 	if (result.exitCode !== 0) {
-		throw new Error(`${doing} Sprite ${name} failed (exit ${result.exitCode}): ${result.stderr.trim()}`);
+		throw new Error(`${doing} Sprite ${sprite.name} failed (exit ${result.exitCode}): ${result.stderr.trim()}`);
 	}
+	return result;
 }
 
 async function ensureExists(client: NonNullable<SpriteSandboxOptions["client"]>, name: string): Promise<void> {

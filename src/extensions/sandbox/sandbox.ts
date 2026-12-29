@@ -5,7 +5,7 @@
 // stdin and stdout (`DaemonConnection` from `@flydotio/pi-durable-sprites`). Where that daemon runs is the backend's:
 // one Fly Sprite for the whole app (`sandbox-sprite.ts`), or a container per conversation on this machine's Docker
 // (`sandbox-docker.ts`). This module holds what they share: the state in the database, the setup run once per process,
-// the daemons' lifetime, and the skills' archive.
+// the folder a new conversation finds empty, the daemons' lifetime, and the skills' archive.
 
 import { createHash, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
@@ -146,6 +146,41 @@ export async function sandboxForgotten(
 }
 
 /**
+ * The mark on each conversation that never used its folder. A database restored from a copy gives again the IDs it had
+ * given since, and the folder with a new conversation's ID may then hold someone else's files: it is emptied before the
+ * conversation's first command, and the mark goes. A conversation from before there were marks has none, and keeps its
+ * files.
+ */
+const UnusedFolder = defineDoc<Record<string, never>>({
+	kind: "sandbox.unused",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "initial",
+	initial: () => ({}),
+	checkpointWhen: () => true,
+});
+
+/**
+ * In the commit that creates or forks conversation `id` (`HarnessOptions.conversationCreated`): its folder is to be
+ * emptied before its first command. Marked even without a sandbox, so one configured later still empties it.
+ */
+export async function markUnused(tx: Tx, id: ConversationId): Promise<void> {
+	await tx.doc(UnusedFolder, id);
+}
+
+/** The marks, as the sandbox reads and removes them. */
+export function unusedFolders(
+	harness: Pick<Harness, "commit" | "snapshot">,
+	context: Context,
+): Pick<SandboxOptions, "isUnused" | "onEmptied"> {
+	return {
+		isUnused: async (id) => (await harness.snapshot(UnusedFolder, id, context)) !== undefined,
+		onEmptied: (id) => harness.commit((tx) => tx.retireDoc(UnusedFolder, id), context),
+	};
+}
+
+/**
  * What a pi-env daemon, or the connection to it, said of a failure: the fields of pi-env's `RemoteError`, such as the
  * system's `code`, and `lost` when the connection was. The app's pi-env and the one `@flydotio/pi-durable-sprites`
  * brings are two copies, each with a class of its own, so the error is told by its name and its fields, never by its
@@ -197,6 +232,10 @@ export type SandboxOptions = {
 	forget?: readonly ConversationId[];
 	/** Called once the setup removed them, to drop them from the list. */
 	onForgotten?: (removed: readonly ConversationId[]) => void;
+	/** From `unusedFolders()`: whether conversation `id` never used its folder, which is then emptied. */
+	isUnused: (id: ConversationId) => Promise<boolean>;
+	/** Called once it is empty, to remove the mark before anything runs there. */
+	onEmptied: (id: ConversationId) => Promise<void>;
 	/** The skills' files (`skills.ts`), which the setup installs in the sandbox's skills folder. */
 	skills?: readonly SandboxFile[];
 };
@@ -240,18 +279,19 @@ export class StoppableConnection extends DaemonConnection {
 }
 
 /**
- * A sandbox from its backend's three parts: `prepare` sets it up (and removes the `forget` conversations, named in
- * `where` in the log), `open` starts a conversation's daemon, and `env` makes a conversation's environment on its
- * connection. The setup runs once per process, or again when `open` finds what it made gone, and is shared by every
- * daemon that starts meanwhile; a failure is retried by the next operation rather than remembered. Every daemon waits
- * for it, so an erased conversation's directory is gone before a conversation with its ID (a new root) can run
- * anything.
+ * A sandbox from its backend's four parts: `prepare` sets it up (and removes the `forget` conversations, named in
+ * `where` in the log), `empty` removes what a conversation's folder holds, `open` starts a conversation's daemon, and
+ * `env` makes a conversation's environment on its connection. The setup runs once per process, or again when `open`
+ * finds what it made gone, and is shared by every daemon that starts meanwhile; a failure is retried by the next
+ * operation rather than remembered. Every daemon waits for it, so an erased conversation's directory is gone before a
+ * conversation with its ID (a new root) can run anything.
  */
 export function conversationSandbox(
 	options: SandboxOptions,
 	backend: {
 		where: string;
 		prepare: (forget: readonly ConversationId[]) => Promise<void>;
+		empty: (id: ConversationId) => Promise<void>;
 		open: (id: ConversationId, token: string) => Promise<DaemonProcess>;
 		env: (id: ConversationId, connection: StoppableConnection) => ExecutionEnv;
 		idleMs?: number;
@@ -288,6 +328,12 @@ export function conversationSandbox(
 					const setup = setUp();
 					await setup;
 					try {
+						// In this order: whatever stops halfway, a folder still marked is one nothing ran in. Conversation 0
+						// is the app's own (`worker`), and has no mark.
+						if (id !== 0 && (await options.isUnused(id))) {
+							await backend.empty(id);
+							await options.onEmptied(id);
+						}
 						return await backend.open(id, token);
 					} catch (error) {
 						// Unless another daemon found it lost too, and the setup is already running again.

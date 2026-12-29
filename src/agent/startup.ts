@@ -13,7 +13,7 @@ import type { jobClocks } from "../extensions/jobs/clocks.ts";
 import { holdsOtherProject, libraryShas, readLibrary } from "../extensions/library/library.ts";
 import { readNotes } from "../extensions/notes/notes.ts";
 import { pictures, readPeople } from "../extensions/people/people.ts";
-import { type Sandbox, type SandboxOptions, sandboxForgotten } from "../extensions/sandbox/sandbox.ts";
+import { type Sandbox, type SandboxOptions, sandboxForgotten, unusedFolders } from "../extensions/sandbox/sandbox.ts";
 import { openDockerSandbox } from "../extensions/sandbox/sandbox-docker.ts";
 import { openSpriteSandbox } from "../extensions/sandbox/sandbox-sprite.ts";
 import { type Skill, sandboxFiles } from "../extensions/skills/skills.ts";
@@ -45,6 +45,7 @@ export function openSandbox({ harness, settings, owner, forget, skills }: Sandbo
 				console.error("sandbox: removed conversations not recorded; the next start removes them again", error),
 			);
 		},
+		...unusedFolders(harness, context),
 	};
 	const sandbox =
 		settings.kind === "sprite"

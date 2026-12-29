@@ -94,8 +94,9 @@ fi`;
 /**
  * Run as root before a conversation's first container in this process: its folder, which Docker mounts only if it
  * exists, owned by its user and private. `$2` is its ID. Only root writes in /work itself, so nothing on the way is a
- * conversation's to swap. Rootless Docker and userns-remap map only their subordinate IDs (each line of uid_map and
- * gid_map is: first ID inside, first outside, how many): a user outside them exits `UNMAPPED`.
+ * conversation's to swap. With `$3`, whatever it holds goes first: the conversation is new, and those files another's
+ * (`UnusedFolder` in `sandbox.ts`). Rootless Docker and userns-remap map only their subordinate IDs (each line of
+ * uid_map and gid_map is: first ID inside, first outside, how many): a user outside them exits `UNMAPPED`.
  */
 export const DOCKER_FOLDER_SCRIPT = `${OWNER_CHECK}
 case $2 in '' | *[!0-9]*)
@@ -114,6 +115,7 @@ for map in /proc/self/uid_map /proc/self/gid_map; do
 		exit ${UNMAPPED}
 	fi
 done
+if [ -n "\${3:-}" ]; then rm -rf -- "/work/$2"; fi
 install -d -o "$uid" -g "$uid" -m 0700 "/work/$2"
 `;
 
@@ -282,13 +284,18 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 		}
 	}
 
+	/** Make conversation `id`'s folder, with `empty` whatever it holds removed first. */
+	async function makeFolder(id: ConversationId, ...empty: ["empty"] | []): Promise<void> {
+		await runAsRoot("making a folder in", DOCKER_FOLDER_SCRIPT, [owner, String(id), ...empty]);
+		folders.add(id);
+	}
+
 	/** Start conversation `id`'s container, once its last one is gone and its folder is there. */
 	async function open(id: ConversationId, token: string): Promise<DaemonProcess> {
 		await Promise.race([gone.get(id), delay(GONE_WAIT_MS, undefined, { ref: false })]);
 		const dir = conversationDir(id);
 		if (!folders.has(id)) {
-			await runAsRoot("making a folder in", DOCKER_FOLDER_SCRIPT, [owner, String(id)]);
-			folders.add(id);
+			await makeFolder(id);
 		}
 		const uid = 100_000 + id;
 		const config = {
@@ -347,6 +354,8 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 	return conversationSandbox(options, {
 		where: `Docker volume ${volumes.work}`,
 		prepare,
+		// No container has it mounted: the setup removed those of an earlier process, and this one started none yet.
+		empty: (id) => makeFolder(id, "empty"),
 		open,
 		env: (id, connection) =>
 			new DockerEnv({

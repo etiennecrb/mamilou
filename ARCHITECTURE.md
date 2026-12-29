@@ -41,7 +41,7 @@ The main architectural decisions behind Mamilou, each with its reason. They chan
 
 - **Commands run off-box,** in a sandbox with no network, no key and no database, never in the process that holds them: a Fly Sprite, or a throwaway container per conversation on the same machine's Docker, as the configuration picks. Without one there is no shell, never one on the host itself.
 - **Each conversation is apart** from the others in the sandbox, and none can reach the sandbox's own controls.
-- **One sandbox per database.** Conversation IDs start at 1 in every database, so two databases in one sandbox would open each other's files: the sandbox belongs to the first, and refuses the second.
+- **One sandbox per database.** Conversation IDs start at 1 in every database, so two databases in one sandbox would open each other's files: the sandbox belongs to the first, and refuses the second. A copy put back after a restore is the same database, and gives the same IDs again, so each new conversation is marked in the commit that makes it, and its folder is emptied before its first command.
 
 ## The code and this repository
 

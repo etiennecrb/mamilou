@@ -107,7 +107,7 @@ The model's commands run in a sandbox without keys, database or network: a throw
 - Mamilou holds Docker's socket, which is root on the machine unless [Docker runs rootless](advanced.md#rootless-docker). So does Cliquet's server, for its own containers. Whoever takes over either one takes the machine, with the other's data and keys. Rootless Docker narrows both to what its user runs.
 - The files that a conversation is working on aren't backed up. The ones attached to it, and the ones it gave back, are: they are stored beside the database.
 - A branch or a new version of a conversation has a folder of its own. It starts with the files that its history gave back, and none of the other working files.
-- A folder is named after its conversation's number, and a restored database gives the same numbers again. So a restore must also remove the folders, as [the guide's](backup.md#restore) does, or a new conversation could find someone else's working files.
+- A folder is named after its conversation's number, and a restored database gives the same numbers again. So Mamilou empties a new conversation's folder before its first command: it never finds someone else's working files. But the folder of a conversation that the restore lost stays on the disk until its number is given again. That is why [the guide's restore](backup.md#restore) removes the folders too.
 
 The commands can also run [away from this machine](advanced.md#commands-elsewhere), which changes some of this.
 

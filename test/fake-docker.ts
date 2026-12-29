@@ -1,9 +1,10 @@
 // A fake Docker Engine API on a unix socket in a temporary folder, for the local sandbox's tests (`docker.test.ts`,
-// `sandbox.test.ts`). It records every call, keeps containers and volumes in memory, and runs a container as a
-// `Program` the test picks: the root setup's steps by their name, and a conversation's daemon as the real pi-env daemon
-// on this machine, or one that fails, or one that never reads the end of its stdin.
-import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+// `sandbox.test.ts`, `sandbox-app.test.ts`). It records every call, keeps containers and volumes in memory, and runs a
+// container as a `Program` the test picks: the root setup's steps by their name, or for real in a scratch folder, and a
+// conversation's daemon as the real pi-env daemon on this machine, or one that fails, or one that never reads the end of
+// its stdin.
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -76,6 +77,63 @@ export function setupSteps(state: { exits: Record<string, number>; daemon: strin
 	};
 }
 
+/**
+ * One of the root scripts run here for real, as this user, with `args` and `input` on its stdin. The scripts' paths are
+ * absolute: /work, /app and the user namespace's maps are moved into `dir`.
+ */
+export function runInScratch(dir: string, script: string, args: string[], input?: Buffer) {
+	const moved = script
+		.replaceAll("/work", `${dir}/work`)
+		.replaceAll("/app", `${dir}/app`)
+		.replaceAll("/proc/self", `${dir}/proc`)
+		.replace(/install -d -o "?[$\w]+"? -g "?[$\w]+"? /g, "install -d ");
+	return spawnSync("bash", ["-c", moved, "step", ...args], { input, encoding: "utf8" });
+}
+
+/** The user namespace's maps in `dir`, where `runInScratch` moves them: every ID, as in Docker's own, unless `map` says. */
+export async function idMaps(dir: string, map = "         0          0 4294967295\n"): Promise<void> {
+	await mkdir(join(dir, "proc"), { recursive: true });
+	for (const name of ["uid_map", "gid_map"]) {
+		await writeFile(join(dir, "proc", name), map);
+	}
+}
+
+/** The root setup's steps, run in `dir` (`runInScratch`). */
+export function scratchSteps(dir: string): Program {
+	return (container, io) => {
+		io.stdin.resume();
+		io.stdin.on("end", () => {
+			const script = container.config.Entrypoint[2] ?? "";
+			const ran = runInScratch(dir, script, container.config.Cmd, Buffer.concat(container.stdin));
+			io.stdout(ran.stdout);
+			io.stderr(ran.stderr);
+			io.exit(ran.status ?? 1);
+		});
+		return undefined;
+	};
+}
+
+/**
+ * The frames the app sends the daemon, with `/work` in their JSON moved to `work`: a length, a type, an ID, the JSON's
+ * length, the JSON, then bytes that are left as they are.
+ */
+function movedTo(work: string, onFrame: (bytes: Buffer) => void): (chunk: Buffer) => void {
+	let pending = Buffer.alloc(0);
+	return (chunk) => {
+		pending = Buffer.concat([pending, chunk]);
+		while (pending.length >= 4 && pending.length >= 4 + pending.readUInt32BE(0)) {
+			const frame = pending.subarray(0, 4 + pending.readUInt32BE(0));
+			pending = pending.subarray(frame.length);
+			const end = 13 + frame.readUInt32BE(9);
+			const json = Buffer.from(frame.toString("utf8", 13, end).replaceAll("/work/", `${work}/`));
+			const header = Buffer.from(frame.subarray(0, 13));
+			header.writeUInt32BE(frame.length - 4 + json.length - (end - 13), 0);
+			header.writeUInt32BE(json.length, 9);
+			onFrame(Buffer.concat([header, json, frame.subarray(end)]));
+		}
+	};
+}
+
 /** A daemon that cannot start: it exits at once, as the Sprite's fake fails its spawn. */
 export const failingDaemon: Program = (_container, io) => {
 	queueMicrotask(() => io.exit(1));
@@ -84,13 +142,14 @@ export const failingDaemon: Program = (_container, io) => {
 
 /**
  * The real pi-env daemon, built for this machine, run with the container's arguments in `cwd`. With `deaf`, it never
- * learns that its stdin ended, as a daemon stuck in a command would not stop.
+ * learns that its stdin ended, as a daemon stuck in a command would not stop. With `work`, that folder is its `/work`.
  */
-export function realDaemon(cwd: string, options: { deaf?: boolean } = {}): Program {
+export function realDaemon(cwd: string, options: { deaf?: boolean; work?: string } = {}): Program {
 	return (container, io) => {
 		const binary = packagedDaemon({ platform: process.platform as "linux", arch: process.arch as "x64" });
 		const child: ChildProcess = spawn(binary, container.config.Cmd, { cwd, stdio: ["pipe", "pipe", "pipe"] });
-		io.stdin.on("data", (chunk: Buffer) => child.stdin?.write(chunk));
+		const write = (bytes: Buffer) => child.stdin?.write(bytes);
+		io.stdin.on("data", options.work === undefined ? write : movedTo(options.work, write));
 		if (!options.deaf) {
 			io.stdin.on("end", () => child.stdin?.end());
 		}

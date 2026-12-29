@@ -92,7 +92,7 @@ Docker Compose accepts this file, but we haven't tried it with a real Sprite.
 
 Each conversation is a user of its own there, without network, and sees only its own files. They share the Sprite's memory and processor.
 
-Give each database a Sprite of its own, a restored copy included, or it opens the files of the other one. No backup has these files.
+Give each database a Sprite of its own. A restored copy that runs beside the real one needs its own too: on the same Sprite, it would open the real one's files, and empty the folders of some of its conversations. No backup has these files.
 
 ## The apps service
 
@@ -150,7 +150,7 @@ A version older than the pinned one may not be able to move an app to another ac
 | `DATA_DIR` | The folder of the database and the files. `data` if it is empty, `/data` in the image |
 | `DOCKER_SOCKET` | Where Docker's socket is, to run commands in containers: in the image, where you mounted it. Without it, or a Sprite, Mamilou runs none |
 | `SANDBOX_IMAGE` | The image of those containers, `mamilou-sandbox:latest` if it is empty. Docker never downloads it |
-| `SANDBOX_NAME` | What their names and their volumes' names start with, `mamilou` if it is empty. A second Mamilou on the same Docker needs its own |
+| `SANDBOX_NAME` | What their names and their volumes' names start with, `mamilou` if it is empty. A second Mamilou on the same Docker needs its own. So does a restored copy that runs beside the real one: it would open the real one's folders, and empty some |
 | `SPRITES_TOKEN` | [A Fly Sprite](#commands-elsewhere), in place of `DOCKER_SOCKET` |
 | `SPRITE_NAME` | The name of that Sprite |
 

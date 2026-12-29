@@ -49,6 +49,7 @@ import {
 	openDockerSandbox,
 } from "../src/extensions/sandbox/sandbox-docker.ts";
 import {
+	EMPTY_SCRIPT,
 	ENTER_SCRIPT,
 	launchCommand,
 	openSpriteSandbox,
@@ -59,21 +60,32 @@ import {
 import { workspaceExtension } from "../src/extensions/sandbox/workspace.ts";
 import { type FileStore, openFileStore } from "../src/shared/file-store.ts";
 import { fitsArchive } from "../src/shared/tar-path.ts";
-import { type FakeContainer, failingDaemon, fakeDocker, type Program, realDaemon, setupSteps } from "./fake-docker.ts";
+import {
+	type FakeContainer,
+	failingDaemon,
+	fakeDocker,
+	idMaps,
+	type Program,
+	realDaemon,
+	runInScratch,
+	setupSteps,
+} from "./fake-docker.ts";
 
 const context = BACKGROUND_CONTEXT;
 const DAEMON = "/home/sprite/.pi/env/pi-env-0123456789abcdef";
 const id = (value: number) => value as ConversationId;
 
+/** What every sandbox here is opened with, unless a test says otherwise: conversations that used their folders. */
+const OPTIONS: SandboxOptions = { owner: "owner-1", isUnused: async () => false, onEmptied: async () => {} };
+
 /**
- * A Sprite that records what the app asks of it. `setupExit` and `uploadExit` are what the root setup script and the
- * skills' install exit with; `installed` is the skills' version the Sprite has, which the setup prints and an upload
- * sets.
+ * A Sprite that records what the app asks of it. `exits` is what the root setup script, the emptying of a conversation's
+ * folder and the skills' install exit with; `installed` is the skills' version the Sprite has, which the setup prints and
+ * an upload sets.
  */
 function fakeSprite() {
 	const state = {
-		setupExit: 0,
-		uploadExit: 0,
+		exits: { setup: 0, empty: 0, skills: 0 },
 		installed: "",
 		execs: [] as string[][],
 		uploads: [] as { args: string[]; input: Buffer | undefined }[],
@@ -86,15 +98,16 @@ function fakeSprite() {
 		name: "mamilou-test",
 		async execFile(file: string, args: string[]) {
 			state.execs.push([file, ...args]);
-			if (state.setupExit !== 0) {
-				throw new ExecError("Command failed", { stdout: "", stderr: "refused\n", exitCode: state.setupExit });
+			const exitCode = state.exits[args[4] as "setup" | "empty"];
+			if (exitCode !== 0) {
+				throw new ExecError("Command failed", { stdout: "", stderr: "refused\n", exitCode });
 			}
 			return { stdout: `${state.installed}\n`, stderr: "", exitCode: 0 };
 		},
 		async execFileHTTP(file: string, args: string[], options: { input?: Buffer }) {
 			state.uploads.push({ args: [file, ...args], input: options.input });
-			if (state.uploadExit !== 0) {
-				throw new ExecError("Command failed", { stdout: "", stderr: "refused\n", exitCode: state.uploadExit });
+			if (state.exits.skills !== 0) {
+				throw new ExecError("Command failed", { stdout: "", stderr: "refused\n", exitCode: state.exits.skills });
 			}
 			state.installed = args.at(-1) ?? "";
 			return { stdout: "", stderr: "", exitCode: 0 };
@@ -127,13 +140,13 @@ function fakeSprite() {
 function sandboxWith(
 	sprite: Sprite,
 	getSprite?: () => Promise<Sprite>,
-	options: Omit<SandboxOptions, "owner"> = {},
+	options: Partial<SandboxOptions> = {},
 ): { sandbox: Sandbox; calls: { get: number; create: number } } {
 	const calls = { get: 0, create: 0 };
 	const sandbox = openSpriteSandbox({
 		token: "test-token",
 		name: "mamilou-test",
-		owner: "owner-1",
+		...OPTIONS,
 		client: {
 			sprite: () => sprite,
 			getSprite: async () => {
@@ -181,12 +194,14 @@ type Opened = {
 	touched(): number;
 	/** The arguments after the launcher of each setup run: this database's owner ID, then the erased conversations. */
 	setups(): string[][];
+	/** The arguments of each emptying of a conversation's folder: this database's owner ID, then the conversation. */
+	emptied(): string[][];
 	/** The conversations whose daemon was started. */
 	daemons(): number[];
 	/** Each skills install: the owner ID it checks, the version it writes, and the archive. */
 	uploads(): { owner: string | undefined; version: string | undefined; input: Buffer | undefined }[];
-	/** What the next setup, or skills install, exits with. */
-	fail(step: "setup" | "skills", exit: number): void;
+	/** What the next setup, emptying of a folder or skills install exits with. */
+	fail(step: "setup" | "empty" | "skills", exit: number): void;
 	/** The skills' version the sandbox has. */
 	installed(version: string): void;
 	close(): Promise<void>;
@@ -196,7 +211,7 @@ type Backend = {
 	name: string;
 	where: string;
 	/** With `silent`, a daemon starts and never answers, rather than fail to start. */
-	open(options?: Omit<SandboxOptions, "owner">, silent?: boolean): Promise<Opened>;
+	open(options?: Partial<SandboxOptions>, silent?: boolean): Promise<Opened>;
 };
 
 const backends: Backend[] = [
@@ -211,7 +226,8 @@ const backends: Backend[] = [
 				sandbox,
 				touched: () => calls.get + state.execs.length + state.policies.length + state.spawns.length,
 				// `sudo -n bash -c <script> setup <launcher>`, then the owner ID.
-				setups: () => state.execs.map((exec) => exec.slice(7)),
+				setups: () => state.execs.filter((exec) => exec[5] === "setup").map((exec) => exec.slice(7)),
+				emptied: () => state.execs.filter((exec) => exec[5] === "empty").map((exec) => exec.slice(6)),
 				daemons: () => state.spawns.map((spawn) => Number(spawn[3])),
 				uploads: () =>
 					state.uploads.map((upload) => ({
@@ -220,7 +236,7 @@ const backends: Backend[] = [
 						input: upload.input,
 					})),
 				fail: (step, exit) => {
-					state[step === "setup" ? "setupExit" : "uploadExit"] = exit;
+					state.exits[step] = exit;
 				},
 				installed: (version) => {
 					state.installed = version;
@@ -239,6 +255,11 @@ const backends: Backend[] = [
 				sandbox,
 				touched: () => docker.calls.length,
 				setups: () => step("setting up").map((one) => one.config.Cmd),
+				// The same step makes a folder and empties it first, told apart by a last argument.
+				emptied: () =>
+					step("making a folder in")
+						.filter((one) => one.config.Cmd.length === 3)
+						.map((one) => one.config.Cmd.slice(0, 2)),
 				daemons: () => started(docker.labelled("mamilou.conversation")).map(conversationOf),
 				uploads: () =>
 					step("installing the skills in").map((one) => ({
@@ -247,7 +268,8 @@ const backends: Backend[] = [
 						input: Buffer.concat(one.stdin),
 					})),
 				fail: (name, exit) => {
-					steps.exits[name === "setup" ? "setting up" : "installing the skills in"] = exit;
+					const step = { setup: "setting up", empty: "making a folder in", skills: "installing the skills in" }[name];
+					steps.exits[step] = exit;
 				},
 				installed: (version) => {
 					steps.skills = version;
@@ -276,7 +298,7 @@ async function dockerWith(
 		socket: docker.socket,
 		image: "mamilou-sandbox:test",
 		name: "mamilou-test",
-		owner: "owner-1",
+		...OPTIONS,
 		...options,
 	});
 	return { docker, sandbox, steps };
@@ -361,6 +383,71 @@ for (const backend of backends) {
 			assert.deepEqual(opened.setups(), [["owner-1", "1", "9"]], "the IDs follow the owner ID");
 			assert.deepEqual(dropped, [[1, 9]]);
 			assert.deepEqual(opened.daemons(), [1], "conversation 1's daemon started only after its old directory went");
+		} finally {
+			await opened.close();
+		}
+	});
+
+	test(`${backend.name}: a new conversation's folder is emptied, then its mark goes, then its daemon starts, and never again`, async () => {
+		const unused = new Set([id(7)]);
+		const asked: ConversationId[] = [];
+		const whenEmptied: unknown[] = [];
+		const opened = await backend.open({
+			isUnused: async (conversation) => {
+				asked.push(conversation);
+				return unused.has(conversation);
+			},
+			onEmptied: async (conversation) => {
+				whenEmptied.push([opened.emptied(), opened.daemons()]);
+				unused.delete(conversation);
+			},
+		});
+		try {
+			await operate(opened.sandbox.env(target(7)));
+			assert.deepEqual(whenEmptied, [[[["owner-1", "7"]], []]], "emptied by then, and nothing started");
+			assert.deepEqual(opened.daemons(), [7]);
+			// Its next daemon, a conversation from before there were marks, and the app's own work, which has none.
+			await operate(opened.sandbox.env(target(7)));
+			await operate(opened.sandbox.env(target(2)));
+			await operate(opened.sandbox.worker());
+			assert.deepEqual(opened.daemons(), [7, 7, 2, 0]);
+			assert.deepEqual(opened.emptied(), [["owner-1", "7"]]);
+			assert.ok(!asked.includes(id(0)), "no mark is looked for on conversation 0");
+		} finally {
+			await opened.close();
+		}
+	});
+
+	test(`${backend.name}: while a new conversation's folder is not emptied, or its mark not removed, no daemon starts, and the next operation tries again`, async () => {
+		let marked = true;
+		let failing: "read" | "removal" | undefined = "read";
+		const opened = await backend.open({
+			isUnused: async () => {
+				assert.notEqual(failing, "read", "the mark cannot be read");
+				return marked;
+			},
+			onEmptied: async () => {
+				assert.notEqual(failing, "removal", "the mark cannot be removed");
+				marked = false;
+			},
+		});
+		try {
+			const env = opened.sandbox.env(target(7));
+			assert.match(await operate(env), /the mark cannot be read/);
+			assert.equal(opened.emptied().length, 0);
+			failing = undefined;
+			opened.fail("empty", 3);
+			assert.match(await operate(env), /belongs to another Mamilou database/);
+			opened.fail("empty", 1);
+			assert.match(await operate(env), new RegExp(`a folder in ${backend.where} failed \\(exit 1\\): refused`));
+			assert.equal(marked, true, "the mark stays while the folder may still hold something");
+			opened.fail("empty", 0);
+			failing = "removal";
+			assert.match(await operate(env), /the mark cannot be removed/);
+			assert.deepEqual([opened.emptied().length, opened.daemons()], [3, []]);
+			failing = undefined;
+			await operate(env);
+			assert.deepEqual([opened.emptied().length, opened.daemons(), marked], [4, [7], false]);
 		} finally {
 			await opened.close();
 		}
@@ -526,6 +613,11 @@ test("the setup script is valid bash, and removes nothing before the owner check
 	const swept = SETUP_SCRIPT.indexOf('find / -xdev -uid "$((100000 + id))" -delete');
 	assert.ok(swept > 0 && swept < SETUP_SCRIPT.indexOf("userdel"), "its files elsewhere go before its user");
 	assert.match(SETUP_SCRIPT, /-uid "\$\(\(100000 \+ id\)\)" -exec chown root:root/, "what cannot go becomes root's");
+	assert.match(
+		SETUP_SCRIPT,
+		/install -d -o root -g root -m 0700 \/opt\/mamilou\/emptying\n/,
+		"none can hold its locks",
+	);
 });
 
 test("every other folder all users may write in is listed by the setup and covered, empty, in each conversation", () => {
@@ -572,6 +664,70 @@ test("the skills install checks the owner again, then unpacks beside the old cop
 		"unpacked root-owned, beside the old ones",
 	);
 	assert.ok(SKILLS_SCRIPT.indexOf("tar -x") < SKILLS_SCRIPT.indexOf('mv "$skills.new" "$skills"'));
+});
+
+test("emptying a new conversation's folder in a Sprite removes all its ID left there, or what a run cut short did, and walks no disk for nothing", async () => {
+	// The script run here in a scratch folder: its paths moved there, this user's files for the conversation's, and
+	// stand-ins for what needs root, which keep the users and the groups as files.
+	const dir = await mkdtemp(join(tmpdir(), "mamilou-empty-"));
+	// A Mac has none, and the lock is then left to the machines that do.
+	const flock = spawnSync("flock", ["--version"]).error === undefined;
+	const standIns = `
+		getent() { [ -e "${dir}/$1/$2" ]; }
+		userdel() { rm "${dir}/passwd/$2"; }
+		groupdel() { rm "${dir}/group/$1"; }
+		pkill() { echo "$@"; }
+		find() { echo walked; command find "$@"; }
+		${flock ? "" : "flock() { :; }"}
+	`;
+	const script = `${standIns}${EMPTY_SCRIPT}`
+		.replaceAll("/opt/mamilou", "/app")
+		.replaceAll("find / ", `find ${dir}/disk `)
+		.replaceAll('"$((100000 + id))"', String(process.getuid?.()));
+	const run = (...args: string[]) => runInScratch(dir, script, args);
+	const put = async (...paths: string[]) => {
+		for (const path of paths) {
+			await mkdir(join(dir, path, ".."), { recursive: true });
+			await writeFile(join(dir, path), "");
+		}
+	};
+	/** What is left of conversation 7, its lock aside. */
+	const left = async () => (await readdir(dir, { recursive: true })).filter((path) => /^disk|^(?!app).*7/.test(path));
+	try {
+		await put("app/owner", "work/70/note.txt");
+		await writeFile(join(dir, "app/owner"), "owner-1");
+		await mkdir(join(dir, "app/emptying"));
+		assert.deepEqual([run("owner-1", "7").status, run("owner-1", "7").stdout], [0, ""], "nothing to remove");
+
+		await put("passwd/c7", "group/c7", "work/7/plan.txt", "work/.tmp/7/part", "disk/shared/plan.txt");
+		const before = await left();
+		assert.equal(run("owner-2", "7").status, 3);
+		assert.equal(run("owner-1", "../7").status, 64);
+		assert.deepEqual(await left(), before, "another database, or what is not an ID, removes nothing");
+		const all = run("owner-1", "7");
+		assert.equal(all.status, 0, all.stderr);
+		assert.match(all.stdout, /^-KILL -u c7\nwalked\nwalked\n$/);
+		assert.deepEqual(await left(), ["work/70", "work/70/note.txt"], "and nothing of another conversation's");
+
+		// Cut short, it left the user, then the group, then a folder.
+		for (const rest of ["passwd/c7", "group/c7", "work/7/plan.txt", "work/.tmp/7/part"]) {
+			await put(rest, "disk/shared/plan.txt");
+			assert.equal(run("owner-1", "7").status, 0, rest);
+			assert.deepEqual(await left(), ["work/70", "work/70/note.txt"], rest);
+		}
+
+		// One that the app gave up on goes on, here for a moment: the next waits for its end, and another conversation's
+		// does not.
+		if (flock) {
+			await put("work/7/plan.txt", "work/8/plan.txt");
+			const earlier = "exec 8> /app/emptying/7; flock 8; (sleep 0.3; echo over) & exec 8>&-\n";
+			const next = (id: string) => runInScratch(dir, `${earlier}${script}`, ["owner-1", id]).stdout;
+			assert.equal(next("7"), "over\n-KILL -u c7\nwalked\nwalked\n");
+			assert.equal(next("8"), "-KILL -u c8\nwalked\nwalked\nover\n");
+		}
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
 });
 
 test("on Docker, a conversation's container runs as its own user, with no network, no capability, a read-only root and limits", async () => {
@@ -843,6 +999,21 @@ test("on Docker, a daemon left idle stops through its stdin, and the next operat
 	});
 });
 
+test("on Docker, a new conversation's folder is made and emptied in one container", async () => {
+	const { docker, sandbox } = await dockerWith({ isUnused: async () => true });
+	try {
+		await operate(sandbox.env(target(7)));
+		const folders = [...docker.containers.values()].filter((one) => one.config.Entrypoint[3] === "making a folder in");
+		assert.deepEqual(
+			folders.map((one) => one.config.Cmd),
+			[["owner-1", "7", "empty"]],
+		);
+	} finally {
+		sandbox.close();
+		await docker.close();
+	}
+});
+
 test("on Docker, a container that does not stop when its stdin ends is removed by force after a grace period", async () => {
 	await withRealDaemon(
 		{ killGraceMs: 100 },
@@ -873,7 +1044,7 @@ test("on Docker, the daemon for the image's architecture goes to the app volume 
 					socket: docker.socket,
 					image: "mamilou-sandbox:test",
 					name: "mamilou-test",
-					owner: "owner-1",
+					...OPTIONS,
 				});
 			const first = open();
 			await first.prepare();
@@ -894,7 +1065,7 @@ test("on Docker, the daemon for the image's architecture goes to the app volume 
 	}
 	const other = await fakeDocker({ program: () => failingDaemon, arch: "s390x" });
 	try {
-		const sandbox = openDockerSandbox({ socket: other.socket, image: "x", name: "mamilou-test", owner: "owner-1" });
+		const sandbox = openDockerSandbox({ socket: other.socket, image: "x", name: "mamilou-test", ...OPTIONS });
 		await assert.rejects(sandbox.prepare(), /the sandbox image is built for s390x/);
 	} finally {
 		await other.close();
@@ -1044,32 +1215,10 @@ test("on Docker, the root scripts are valid bash, check the owner before they ch
 });
 
 test("the root scripts on Docker do what they say, run here as this user in a scratch folder", async () => {
-	// The scripts' paths are absolute; run them with /work, /app and the user namespace's maps moved into a scratch
-	// folder, the maps first as Docker's own namespace has them: every ID.
 	const dir = await mkdtemp(join(tmpdir(), "mamilou-scripts-"));
-	const maps = async (map: string) => {
-		await mkdir(join(dir, "proc"), { recursive: true });
-		for (const name of ["uid_map", "gid_map"]) {
-			await writeFile(join(dir, "proc", name), map);
-		}
-	};
 	try {
-		await maps("         0          0 4294967295\n");
-		const run = (script: string, args: string[], input?: Buffer) =>
-			spawnSync(
-				"bash",
-				[
-					"-c",
-					script
-						.replaceAll("/work", `${dir}/work`)
-						.replaceAll("/app", `${dir}/app`)
-						.replaceAll("/proc/self", `${dir}/proc`)
-						.replace(/install -d -o "?[$\w]+"? -g "?[$\w]+"? /g, "install -d "),
-					"step",
-					...args,
-				],
-				{ input, encoding: "utf8" },
-			);
+		await idMaps(dir);
+		const run = (script: string, args: string[], input?: Buffer) => runInScratch(dir, script, args, input);
 		const setup = run(DOCKER_SETUP_SCRIPT, ["owner-1"]);
 		assert.equal(setup.status, 0, setup.stderr);
 		assert.equal(setup.stdout, "daemon \nskills \n");
@@ -1090,13 +1239,23 @@ test("the root scripts on Docker do what they say, run here as this user in a sc
 		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-1", "7"]).status, 0);
 		assert.equal((await stat(join(dir, "work", "7"))).mode & 0o777, 0o700);
 		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-1", "../x"]).status, 64);
+		// The folder of a number not given yet, which a database restored from a copy left behind.
+		await mkdir(join(dir, "work", "9", "trip"), { recursive: true });
+		await writeFile(join(dir, "work", "9", "trip", "plan.txt"), "a surprise\n");
+		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-1", "9"]).status, 0);
+		assert.deepEqual(await readdir(join(dir, "work", "9")), ["trip"], "a conversation without a mark keeps its files");
+		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-2", "9", "empty"]).status, 3);
+		assert.deepEqual(await readdir(join(dir, "work", "9")), ["trip"], "another database empties nothing");
+		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-1", "9", "empty"]).status, 0);
+		assert.deepEqual(await readdir(join(dir, "work", "9")), [], "a new one finds it empty");
+		assert.equal((await stat(join(dir, "work", "9"))).mode & 0o777, 0o700);
 		// Rootless Docker's maps: root to its user, then the 65,536 subordinate IDs /etc/subuid gives by default, from 1.
-		await maps("         0       1000          1\n         1     100000      65536\n");
+		await idMaps(dir, "         0       1000          1\n         1     100000      65536\n");
 		const unmapped = run(DOCKER_FOLDER_SCRIPT, ["owner-1", "8"]);
 		assert.equal(unmapped.status, 65, "a user outside the namespace is refused");
 		assert.match(unmapped.stderr, /ID 100008 is outside .*uid_map/);
 		await assert.rejects(stat(join(dir, "work", "8")));
-		await maps("         0       1000          1\n         1     100000    1000000\n");
+		await idMaps(dir, "         0       1000          1\n         1     100000    1000000\n");
 		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-1", "8"]).status, 0, "and one inside a million is not");
 		assert.equal(run(DOCKER_SETUP_SCRIPT, ["owner-1", "7", "../app"]).status, 0);
 		await assert.rejects(stat(join(dir, "work", "7")), "an erased conversation's folder goes");
