@@ -1965,7 +1965,25 @@ async function checkForms({ page, look, name, at, check }) {
 	await prompt.fill(words);
 	await readAgain(routines.locator("#notes-main"));
 	const besideRead = await kept(prompt);
+	// A date half typed, then hidden by another choice: the browser holds the form back, and says nothing of it.
+	const repeats = (value) =>
+		routines.locator(`.routine-form [name=repeat][value=${value}]`).evaluate((box) => box.click());
+	await repeats("once");
+	const date = routines.locator(".routine-form [name=date]");
+	await date.fill("");
+	await date.focus();
+	await routines.keyboard.type("1");
+	const half = await date.evaluate(({ validity }) => validity.badInput);
+	await repeats("daily");
+	const held = await routines
+		.locator(".routine-form form")
+		.evaluate((form) => [...form.elements].filter((one) => !one.checkValidity()).map((one) => one.name));
 	await routines.close();
+	check(
+		`${name}: a date half typed, then hidden, holds no form back`,
+		half && held.length === 0,
+		JSON.stringify({ half, held }),
+	);
 	check(
 		`${name}: a form being filled in keeps its words, whatever is drawn around it`,
 		besideTitle && besideRead,
@@ -2067,18 +2085,6 @@ async function checkLibrary({ context, base, name, at, check }) {
 		JSON.stringify({ together, meanwhile }),
 	);
 
-	at("leaving a page as documents are added to it");
-	const from = [];
-	await page.route("**/notes/1/files", async (route) => {
-		const { pathname } = new URL(route.request().headers()["hx-current-url"]);
-		from.push(pathname);
-		// As the server does: with the page the change came from.
-		await answer(200, pathname === "/scheduled" ? section(`<li>${from.length}</li>`) : "Another page")(route);
-	});
-	upload["a.txt"] = async (route) => {
-		await sleep(300);
-		await answer(200, uploaded)(route);
-	};
 	at("adding a document the browser cannot read");
 	// As a folder dropped: its upload gets no answer, and none of it can be read.
 	upload["a.txt"] = (route) => route.abort();
@@ -2098,6 +2104,18 @@ async function checkLibrary({ context, base, name, at, check }) {
 		JSON.stringify(unread),
 	);
 
+	at("leaving a page as documents are added to it");
+	const from = [];
+	await page.route("**/notes/1/files", async (route) => {
+		const { pathname } = new URL(route.request().headers()["hx-current-url"]);
+		from.push(pathname);
+		// As the server does: with the page the change came from.
+		await answer(200, pathname === "/scheduled" ? section(`<li>${from.length}</li>`) : "Another page")(route);
+	});
+	upload["a.txt"] = async (route) => {
+		await sleep(300);
+		await answer(200, uploaded)(route);
+	};
 	await page.setInputFiles("#notes-main input[data-library-upload]", files);
 	await press(page.locator('#sidebar a[href="/notes"]'));
 	await page.waitForURL(`${base}/notes`);
@@ -3241,7 +3259,10 @@ async function checkDeleting({ context, base, name, at, check }) {
 	);
 }
 
-/** What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. */
+/**
+ * What a dialog posts all leaves, in order, however quickly: `page`'s conversation renamed three times at once. Only
+ * spaces are no name: nothing leaves, and the field asks for one.
+ */
 async function checkQueue({ page, name, at, check }) {
 	at("renaming a conversation three times at once");
 	const sent = [];
@@ -3251,13 +3272,19 @@ async function checkQueue({ page, name, at, check }) {
 		}
 	});
 	const titles = ["Un", "Deux", "Trois"];
-	await page.evaluate((each) => {
+	const asked = await page.evaluate((each) => {
 		const form = document.getElementById("rename-form");
+		const dialog = document.getElementById("rename-dialog");
 		form.dataset.action = `${location.pathname}/rename`;
+		dialog.showModal();
+		form.elements.title.value = "   ";
+		form.requestSubmit();
+		const asks = dialog.open && form.elements.title.validity.valueMissing;
 		for (const title of each) {
 			form.elements.title.value = title;
 			form.requestSubmit();
 		}
+		return asks;
 	}, titles);
 	const renamed = await page
 		.waitForFunction((title) => document.title.includes(title), titles.at(-1), { timeout: 10_000 })
@@ -3268,6 +3295,7 @@ async function checkQueue({ page, name, at, check }) {
 		renamed && sent.join() === titles.join(),
 		JSON.stringify({ renamed, sent }),
 	);
+	check(`${name}: a conversation renamed to only spaces is asked its name`, asked, "its dialog closed");
 }
 
 /**

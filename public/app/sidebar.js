@@ -241,12 +241,14 @@ document.addEventListener("click", (event) => {
 
 renameForm?.addEventListener("submit", (event) => {
 	event.preventDefault();
-	const title = renameForm.elements.title.value.trim();
+	const { title } = renameForm.elements;
 	const action = renameForm.dataset.action;
-	if (title === "" || !action) {
+	// Only spaces are no name: emptied, the field has the browser say that it needs one.
+	title.value = title.value.trim();
+	if (!renameForm.reportValidity() || !action) {
 		return;
 	}
-	htmx.ajax("POST", action, { target: "#threads", swap: "innerHTML", values: { title } });
+	htmx.ajax("POST", action, { target: "#threads", swap: "innerHTML", values: { title: title.value } });
 	closeDialog(renameDialog);
 });
 

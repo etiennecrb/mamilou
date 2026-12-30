@@ -65,6 +65,19 @@ document.addEventListener("focusout", () => setTimeout(refreshNotes, 0));
 // What waited on a page the reader went from comes with its stream as they come back to it.
 document.addEventListener("view:leave", () => staleNotes.clear());
 
+// A date half typed, then hidden by another choice in its form, a schedule's say, would keep the browser from sending
+// the form, without a word: it says nothing of a field it cannot show. It is emptied as it goes, by its type, set
+// again: its value is empty already, and Safari then keeps what was typed when it is set to nothing.
+document.addEventListener("change", ({ target }) => {
+	for (const field of target.form?.elements ?? []) {
+		if (field.validity?.badInput && field.getClientRects().length === 0) {
+			const { type } = field;
+			field.type = "text";
+			field.type = type;
+		}
+	}
+});
+
 // --- Page search ----------------------------------------------------------------------------------------------
 // The Notes page's search and the Documents page's filter what they list by what each row carries (`data-search`: a
 // note's title, other names and summary, a document's name and description): a part left with no match hides, and a
