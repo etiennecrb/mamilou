@@ -158,6 +158,8 @@ export type BuiltInRow = {
 	/** Whether the owner may type a key for its server here. */
 	keyed: boolean;
 	key: "typed" | "deployment" | "none";
+	/** Why it is not available, for one that has its key. */
+	problem?: ServerProblem;
 	/** Its tools, by the name the model calls them by. */
 	tools: string[];
 };
@@ -173,6 +175,9 @@ export type AddedRow = Omit<CatalogEntry, "key" | "tools" | "signIn" | "personal
 
 /** The owner's page: whether keys can be typed, the built-in connectors, the ones added, the app's own tools. */
 export type CatalogPage = { sealing: boolean; builtIn: BuiltInRow[]; added: AddedRow[]; own: string[] };
+
+/** Why a built-in connector's server is not connected, though it has its key. */
+export type ServerProblem = Extract<CatalogProblem, "keyRefused" | "noTools" | "unreachable">;
 
 /** Why the catalog refused something, as the owner's page says it (`catalog…` copy in `i18n.ts`). */
 export type CatalogProblem =

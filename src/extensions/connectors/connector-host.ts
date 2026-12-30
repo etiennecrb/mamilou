@@ -30,10 +30,11 @@ import {
 	storedMcpServer,
 } from "../../shared/mcp.ts";
 import type { McpServerOptions } from "../../shared/mcp-connection.ts";
+import { refusalIn } from "../../shared/mcp-failures.ts";
 import { toolOf } from "../../shared/mcp-listing.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import type { ReadAs } from "./catalog-listing.ts";
-import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf } from "./catalog-model.ts";
+import { Catalog, type CatalogEntry, type CatalogState, catalogToolOf, type ServerProblem } from "./catalog-model.ts";
 import { type AccessDeps, connectorAccess } from "./connector-access.ts";
 import { isPersonal, takesKey } from "./connector-model.ts";
 import type { BuiltInConnector, ConnectorsNeeds } from "./connectors-needs.ts";
@@ -57,19 +58,19 @@ type HostDeps = AccessDeps &
 /** A server and what it was built from, such as its key, to tell when it must be built again. */
 type Connected = { server: McpServer; fingerprint: string };
 
-/** One connection at startup or after a change; a server that fails is left out, with the reason in the log. */
-async function connect(what: string, options: McpServerOptions): Promise<McpServer | undefined> {
+/** One connection at startup or after a change; a server that fails is left out, with why, and the reason in the log. */
+async function connect(what: string, options: McpServerOptions): Promise<McpServer | ServerProblem> {
 	try {
 		const server = await openMcpServer(options);
-		// A server that lists no tool gives nothing to switch: it is left out, and its connector is not set up.
+		// A server that lists no tool gives nothing to switch: it is left out.
 		if (server.tools.length === 0) {
 			await server.close();
-			return undefined;
+			return "noTools";
 		}
 		return server;
 	} catch (error) {
 		console.error(`${what} unavailable, continuing without it:`, error);
-		return undefined;
+		return refusalIn(error) === undefined ? "unreachable" : "keyRefused";
 	}
 }
 
@@ -77,6 +78,8 @@ async function connect(what: string, options: McpServerOptions): Promise<McpServ
 export function connectorHost(deps: HostDeps) {
 	const { registry } = deps;
 	const builtIn = new Map<string, Connected>();
+	/** Why the built-in connectors that have a key and no server have none, as of the last try. */
+	const problems = new Map<string, ServerProblem>();
 	const added = new Map<string, Connected>();
 	/** The extensions the app builds from an account it keeps, by their connector's id, as installed. */
 	let accounts: ReadonlyMap<string, Extension> = new Map();
@@ -143,7 +146,10 @@ export function connectorHost(deps: HostDeps) {
 		listed = [...extensions, approvals];
 	}
 
-	/** Connect built-in MCP connector `connector` again when its key changed: the typed one, else the deployment's. */
+	/**
+	 * Connect built-in MCP connector `connector` again when its key changed, the typed one, else the deployment's, or when
+	 * it could not be connected.
+	 */
 	async function applyBuiltIn(connector: BuiltInConnector): Promise<void> {
 		const { id, mcp } = connector;
 		if (mcp === undefined) {
@@ -160,6 +166,7 @@ export function connectorHost(deps: HostDeps) {
 			builtIn.delete(id);
 			await before.server.close();
 		}
+		problems.delete(id);
 		if (key === undefined) {
 			return;
 		}
@@ -168,11 +175,13 @@ export function connectorHost(deps: HostDeps) {
 			url: mcp.url,
 			headers: { [mcp.header]: key },
 		});
-		if (server !== undefined) {
-			registry.install(server.extension);
-			builtIn.set(id, { server, fingerprint });
-			deps.nameTools(server.tools);
+		if (typeof server === "string") {
+			problems.set(id, server);
+			return;
 		}
+		registry.install(server.extension);
+		builtIn.set(id, { server, fingerprint });
+		deps.nameTools(server.tools);
 	}
 
 	/** Install `next`, what the app builds from its accounts now, in place of what is. */
@@ -338,6 +347,8 @@ export function connectorHost(deps: HostDeps) {
 			}
 			return connector.mcp?.key === undefined ? "none" : "deployment";
 		},
+		/** Why built-in connector `id`, which has a key, is not connected; `undefined` for one that is, or that has none. */
+		problemOf: (id: string): ServerProblem | undefined => problems.get(id),
 		/** The catalog as last applied, which the connectors read. */
 		state: () => state,
 		/** Built-in connector `id`'s server as installed now. */

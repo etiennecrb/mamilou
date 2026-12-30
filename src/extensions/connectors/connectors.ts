@@ -169,12 +169,14 @@ function installedOf(names: readonly string[], byName: (name: string) => Extensi
 type ConnectorDeps = Pick<ConnectorsNeeds, "builtIn" | "offered" | "turnedOff" | "isShared" | "audienceOf"> & {
 	harness: Harness;
 	context: Context;
-	/** Every installed extension by name: a connector none of whose extensions is installed is not set up. */
+	/** Every installed extension by name: a connector none of whose extensions is installed is not available. */
 	byName: (name: string) => Extension | undefined;
 	/** The names of the host's default extensions now, which a conversation removes; it adds any other. */
 	defaults: () => ReadonlySet<string>;
 	/** The catalog as it is now: the connectors the owner added, and the defaults they set. */
 	catalog: () => CatalogState | undefined;
+	/** Whether built-in connector `id` has its key, though its server may be down. */
+	hasKey: (id: string) => boolean;
 };
 
 /** The connectors: a person's choices, a conversation's switches, and what a conversation runs with. */
@@ -345,6 +347,7 @@ export function connectors(deps: ConnectorDeps) {
 						.map(({ view, fallback, personal }) => ({
 							connector: view,
 							available: set.has(view.id),
+							...(set.has(view.id) || !view.builtIn || deps.hasKey(view.id) ? {} : { unset: true }),
 							on: connectorOn(view.id, undefined, choices, person, fallback),
 							...(personal === undefined
 								? {}

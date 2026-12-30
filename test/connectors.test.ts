@@ -134,6 +134,7 @@ async function withConnectors(
 		context,
 		defaults: () => defaults,
 		catalog: () => catalogState,
+		hasKey: (id) => id === "maps",
 		builtIn: BUILT_IN,
 		offered: () => true,
 		turnedOff: async () => false,
@@ -386,10 +387,40 @@ test("a connector that is not set up shows as unavailable and takes no choice or
 	);
 });
 
-const setting = (id: string, available: boolean, on: boolean): ConnectorSetting => ({
+const setting = (id: string, available: boolean, on: boolean, unset?: true): ConnectorSetting => ({
 	connector: { id, builtIn: true },
 	available,
 	on,
+	...(unset === undefined ? {} : { unset }),
+});
+
+test("a connector whose server is down is out for now in Settings, not one that was never set up", async () => {
+	await withConnectors(
+		new Map(),
+		async (_harness, keeper) => {
+			const settings = await keeper.of("ann@family").settings();
+			const states = settings.map(({ connector, available, unset }) => [connector.id, available, unset === true]);
+			// Maps has its key here (`hasKey`), and no server.
+			assert.deepEqual(states, [
+				["web", true, false],
+				["maps", false, false],
+				["calendar", false, true],
+			]);
+			for (const [language, out, unset] of [
+				["en", "Not available right now.", "Not set up yet."],
+				["fr", "Indisponible pour l’instant.", "Pas encore configuré."],
+			] as const) {
+				const viewer = { email: "ann@family", name: "Ann", connectors: settings };
+				const shown = await html(SettingsDialog({ language, theme: "system", viewer }));
+				const about = (id: string) =>
+					new RegExp(`id="settings-connector-${id}-about"[\\s\\S]*?</div>`).exec(shown)?.[0] ?? assert.fail(id);
+				assert.ok(about("maps").includes(`<p>${out}</p>`), about("maps"));
+				assert.ok(about("calendar").includes(`<p>${unset}</p>`), about("calendar"));
+				assert.ok(![out, unset].some((words) => about("web").includes(words)));
+			}
+		},
+		[web, library],
+	);
 });
 
 test("Settings lists the connectors, a switch for each, off and greyed out for one not set up, in both languages", async () => {
