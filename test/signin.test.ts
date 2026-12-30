@@ -31,6 +31,7 @@ import { signIns } from "../src/extensions/connectors/signin.ts";
 import { openDatabase } from "../src/extensions/conversations/threads.ts";
 import { personalMcpServer } from "../src/shared/mcp.ts";
 import { sealer } from "../src/shared/seal.ts";
+import { problemOf } from "./connector-fixture.ts";
 import { notWhole, storedRevisions } from "./revisions.ts";
 
 const APP = "http://127.0.0.1:8765";
@@ -142,6 +143,32 @@ test("without APP_URL or CONNECTOR_KEY nobody signs in", async () => {
 		);
 	} finally {
 		await harness.close(context);
+	}
+});
+
+test("a sign-in whose server registers no client, or has no sign-in, wants the client ID, and one that fails may be tried again", async ({
+	mock,
+}) => {
+	mock.method(console, "error", () => undefined);
+	const faux = devSignInFetch(APP);
+	const registering =
+		(status: number): McpFetch =>
+		async (input, init) =>
+			String(input).endsWith("/register") ? new Response("no", { status }) : faux(input, init);
+	const nothing: McpFetch = async () => new Response("not found", { status: 404 });
+	const away: McpFetch = async () => {
+		throw new TypeError("fetch failed");
+	};
+	for (const [fetch, problem, what] of [
+		[registering(403), "notRegistered", "it registers nobody"],
+		[nothing, "notRegistered", "it has no sign-in"],
+		[registering(429), "signInRefused", "it takes no more for now"],
+		[registering(500), "signInRefused", "it fails"],
+		[away, "signInRefused", "it is away"],
+	] as const) {
+		await withSignIns(async (sign) => {
+			assert.equal(await problemOf(sign.begin({ person: "ann@family", connector: "app" })), problem, what);
+		}, fetch);
 	}
 });
 
