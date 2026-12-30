@@ -2,11 +2,17 @@
 // online says so, but a server that was down sends no event, so the page also asks every few seconds while in view.
 (() => {
 	const RETRY_MS = 5000;
+	// What a proxy answers when the app does not, as the service worker has it (public/sw.js), which would show this page
+	// again.
+	const UNANSWERED = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
 
 	async function retry() {
 		try {
-			// Any answer will do, a redirect to Cloudflare Access's sign-in included: the app is reachable again.
-			await fetch("/healthz", { cache: "no-store", redirect: "manual" });
+			// Any other answer will do, a redirect to Cloudflare Access's sign-in included: the app is reachable again.
+			const { status } = await fetch("/healthz", { cache: "no-store", redirect: "manual" });
+			if (UNANSWERED.has(status)) {
+				return;
+			}
 		} catch {
 			return;
 		}

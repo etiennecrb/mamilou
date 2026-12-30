@@ -1,8 +1,8 @@
 // The service worker. It does two things. When a page cannot be loaded at all, because the device is offline or the
-// app does not answer, it shows the offline page instead of the browser's error. And it shows the notifications the
-// app sends (src/agent/push.ts), and opens their conversation on a tap. Everything else goes to the network as if it
-// were not there. Pages are live snapshots of the conversations, so a cached copy would be stale; the stream, sends,
-// uploads and downloads are never intercepted.
+// app does not answer, or a proxy does in its place, it shows the offline page instead of the browser's error or the
+// proxy's. And it shows the notifications the app sends (src/agent/push.ts), and opens their conversation on a tap.
+// Everything else goes to the network as if it were not there. Pages are live snapshots of the conversations, so a
+// cached copy would be stale; the stream, sends, uploads and downloads are never intercepted.
 //
 // The page registers it as /sw.js?v=<asset version>, so every build installs a new worker, which caches the offline
 // page again with the files it loads. Those are versioned URLs, whose content never changes, so the worker answers
@@ -11,6 +11,8 @@
 const VERSION = new URL(location.href).searchParams.get("v") ?? "";
 const CACHE = `offline-${VERSION}`;
 const OFFLINE_PAGE = "/offline";
+// What a proxy answers when the app does not: the page's own list (public/app/connection.js), but for no answer at all.
+const UNANSWERED = new Set([502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
 
 /** Caches the offline page as the preference cookies render it now, with every file it loads. */
 async function cacheOfflinePage() {
@@ -35,13 +37,18 @@ async function followPreferences(preferences) {
 	}
 }
 
-/** A page from the network, or the offline page when the network fails. A response, even an error, goes through. */
+/**
+ * A page from the network, or the offline page when the app gives none: the network fails, or a proxy says so. Any other
+ * response goes through, an error of the app's own, a proxy's refusal or a sign-in it asks for.
+ */
 async function navigate(event) {
-	try {
-		return (await event.preloadResponse) ?? (await fetch(event.request));
-	} catch {
-		return (await caches.match(OFFLINE_PAGE, { cacheName: CACHE })) ?? Response.error();
+	const response = await Promise.resolve(event.preloadResponse)
+		.then((preloaded) => preloaded ?? fetch(event.request))
+		.catch(() => Response.error());
+	if (response.type !== "error" && !UNANSWERED.has(response.status)) {
+		return response;
 	}
+	return (await caches.match(OFFLINE_PAGE, { cacheName: CACHE })) ?? response;
 }
 
 self.addEventListener("install", (event) => {

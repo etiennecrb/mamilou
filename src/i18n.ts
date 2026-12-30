@@ -549,7 +549,8 @@ const en = {
 	notInFamilyTitle: "You're not in this family",
 	notInFamilyDetail:
 		"You're signed in as {address}, which isn't on this family's list. Ask whoever runs {assistant} to add it.",
-	offlineDetail: "Check your connection. This page reloads by itself once {assistant} answers again.",
+	offlineDetail:
+		"Your connection may be down, or {assistant} may be restarting. This page reloads by itself once she answers again.",
 	tryAgain: "Try again",
 	queued: "Queued, sent when the agent is free",
 	queuedSteer: "Queued, read at the agent's next step",
@@ -1505,7 +1506,8 @@ const fr: Record<MessageKey, string> = {
 	notInFamilyTitle: "Tu ne fais pas partie de cette famille",
 	notInFamilyDetail:
 		"Ton adresse, {address}, n’est pas dans la liste de cette famille. Demande à qui s’occupe de {assistant} de l’ajouter.",
-	offlineDetail: "Vérifie ta connexion. Cette page se recharge d’elle-même dès que {assistant} répond de nouveau.",
+	offlineDetail:
+		"Ta connexion est peut-être coupée, ou {assistant} redémarre. Cette page se recharge d’elle-même dès qu’elle répond de nouveau.",
 	tryAgain: "Réessayer",
 	queued: "En attente, envoyé dès que l’agent est libre",
 	queuedSteer: "En attente, lu à la prochaine étape de l’agent",
