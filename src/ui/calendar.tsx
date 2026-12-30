@@ -281,8 +281,8 @@ const DONE: Record<Proposal["action"], MessageKey> = {
 };
 
 /**
- * The person's decision on a card, in their bubble: what is being written, was written, refused, refused by Google or
- * maybe not saved.
+ * The person's decision on a card, in their bubble: what is being written, was written, was not approved, was not done
+ * or may not be saved. Why it was not done is the assistant's to say: Google refused it, or was never asked.
  */
 export function calendarLine(data: ChangeOutcome, language: Language): string {
 	const titles = (result: ChangeOutcome["events"][number]["result"]) =>

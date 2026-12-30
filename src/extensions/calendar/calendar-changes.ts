@@ -130,7 +130,7 @@ export function changeText(action: Proposal["action"], decided: readonly Decided
 		}
 		const why = event.error ?? "no reason given";
 		return event.result === "failed"
-			? `Google Calendar refused ${quoted}: ${why}. Nothing was changed for it.`
+			? `Nothing was changed for ${quoted}: ${why}.`
 			: `${quoted} may or may not be written: Google Calendar gave no clear answer (${why}). Check with ${CALENDAR_LIST_TOOL} before proposing it again.`;
 	});
 	return ["The person approved your proposal.", ...lines].join("\n");
