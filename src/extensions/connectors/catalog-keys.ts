@@ -51,7 +51,7 @@ export function personalKeyOf(header: string | undefined, prefix: string | undef
 	const name = header?.trim() ?? "";
 	const word = prefix?.trim() ?? "";
 	if (!HEADER.test(name) || (word !== "" && !PREFIX.test(word))) {
-		throw new CatalogError("badKey");
+		throw new CatalogError("badHeader");
 	}
 	return { header: name, ...(word === "" ? {} : { prefix: word }) };
 }
@@ -59,7 +59,10 @@ export function personalKeyOf(header: string | undefined, prefix: string | undef
 /** A key typed for header `header`, trimmed; a CatalogError for a header or a key that cannot be sent. */
 export function checkedKey(header: string, typed: string): string {
 	const value = typed.trim();
-	if (!HEADER.test(header) || value.length > KEY_MAX || !HEADER_VALUE.test(value)) {
+	if (!HEADER.test(header)) {
+		throw new CatalogError("badHeader");
+	}
+	if (value.length > KEY_MAX || !HEADER_VALUE.test(value)) {
 		throw new CatalogError("badKey");
 	}
 	return value;

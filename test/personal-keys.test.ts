@@ -1298,7 +1298,9 @@ test("the owner adds a connector each person types a key for with their own key,
 		};
 		assert.equal(await problemOf(keys.owned.propose(OWNER, form)), "badKey", "the owner reads it with a key");
 		assert.equal(await problemOf(keys.owned.propose(OWNER, { ...form, key: DEV_KEY_REFUSED })), "keyRefused");
-		assert.equal(await problemOf(keys.owned.propose(OWNER, { ...form, prefix: "Be arer", key: "k" })), "badKey");
+		for (const bad of [{ prefix: "Be arer" }, { header: "x api key" }]) {
+			assert.equal(await problemOf(keys.owned.propose(OWNER, { ...form, ...bad, key: "k" })), "badHeader");
+		}
 		assert.deepEqual((await keys.harness.snapshot(SignInsDoc, context))?.people ?? {}, {}, "nothing kept");
 		keys.fresh();
 

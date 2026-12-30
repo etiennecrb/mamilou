@@ -14,6 +14,7 @@ const PROBLEMS: Record<CatalogProblem, MessageKey> = {
 	notPublic: "catalogNotPublic",
 	noLabel: "catalogNoLabel",
 	noSentence: "catalogNoSentence",
+	badHeader: "catalogBadHeader",
 	badKey: "catalogBadKey",
 	noConnectorKey: "catalogNoConnectorKey",
 	unreachable: "catalogUnreachable",

@@ -179,6 +179,7 @@ export type CatalogProblem =
 	| AddressProblem
 	| "noLabel"
 	| "noSentence"
+	| "badHeader"
 	| "badKey"
 	| "noConnectorKey"
 	| "noAppUrl"
