@@ -27,6 +27,7 @@ import {
 	UsersIcon,
 } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
+import { modelErrorText } from "./model-error.ts";
 import { routineEntry, several } from "./routine-entry.tsx";
 import { ruleWords, shortDay, timeWords, whenWords } from "./routine-words.ts";
 
@@ -70,9 +71,10 @@ function runText(run: Run, language: Language, timeZone: string): string {
 		return t(language, run.limit === "ceiling" ? "runCeiling" : "runCapped");
 	}
 	const [plain, withText] = RUN_LINES[run.state];
-	return withText !== undefined && run.text !== undefined && run.text !== ""
-		? t(language, withText, { text: run.text })
-		: t(language, plain);
+	if (withText === undefined || run.text === undefined || run.text === "") {
+		return t(language, plain);
+	}
+	return t(language, withText, { text: run.state === "failed" ? modelErrorText(language, run.text) : run.text });
 }
 
 /** The latest runs of a routine, each opening its conversation when it has one. */

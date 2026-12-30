@@ -34,6 +34,7 @@ import { ArtifactCard } from "./files.tsx";
 import { CircleDollarSignIcon } from "./icons.tsx";
 import { MapEmbed } from "./map.tsx";
 import { type Marks, markdown } from "./markdown.ts";
+import { modelErrorText } from "./model-error.ts";
 import { NoteExcerpt } from "./note-excerpt.tsx";
 import { Gallery, type GalleryPicture } from "./pictures.tsx";
 import { type TurnPages, turnPages } from "./sources.tsx";
@@ -83,7 +84,7 @@ function StopAlert({ message, language }: { message: AssistantMessage; language:
 			<section>
 				{message.stopReason === "aborted"
 					? t(language, "stopped")
-					: t(language, "error", { message: message.errorMessage ?? t(language, "unknownError") })}
+					: t(language, "error", { message: modelErrorText(language, message.errorMessage) })}
 			</section>
 		</div>
 	);

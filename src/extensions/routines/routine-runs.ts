@@ -4,8 +4,9 @@
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Conversation, ConversationId, EntryId, Harness, Submission, Tx } from "@earendil-works/pi-durable";
 import type { Language } from "../../shared/language.ts";
+import { shortModelError } from "../../shared/model-error.ts";
 import { firstEntry } from "../../shared/scan.ts";
-import { oneLine, PREVIEW_MAX, visible } from "../../shared/text.ts";
+import { cut, oneLine, PREVIEW_MAX, visible } from "../../shared/text.ts";
 import type { RunInput, RunOutcome, RunWork } from "./routine-clock.ts";
 import { routineMessageText } from "./routine-prompt.ts";
 import {
@@ -169,7 +170,7 @@ export function routineRuns(harness: Harness, needs: RunNeeds): RunWork {
 		if (end.failed) {
 			return {
 				state: "failed",
-				...(end.error === undefined ? {} : { text: oneLine(visible(end.error), PREVIEW_MAX) }),
+				...(end.error === undefined ? {} : { text: cut(shortModelError(end.error), PREVIEW_MAX) }),
 			};
 		}
 		const paused = await reasonOf(conversation, from, to, SCHEDULE_PAUSE_TOOL);
