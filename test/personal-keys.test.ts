@@ -44,7 +44,7 @@ function entry(id: string, address: string, rest: Partial<EntryWithModes>): Entr
 const PERSONAL_KEY = { header: DEV_KEY_HEADER.header, prefix: DEV_KEY_HEADER.prefix };
 
 /** How the faux server refuses a token (`Keys["refusing"]`). */
-type Refusal = 401 | 403 | "403 bare" | { method: string; status: 401 | 403; challenge?: string };
+type Refusal = 400 | 401 | 403 | "403 bare" | { method: string; status: 401 | 403; challenge?: string };
 
 type Keys = Omit<Connectors, "call"> & {
 	/** Every request the faux key server heard, oldest first. */
@@ -53,8 +53,9 @@ type Keys = Omit<Connectors, "call"> & {
 	at: { now: number };
 	/**
 	 * The tokens the faux server refuses, by how it answers a request with one, once heard: 401, a token it takes no
-	 * more; 403, one short of the scope a call needs, which its challenge says; `"403 bare"`, a 403 that says no more;
-	 * or only the requests of JSON-RPC method `method`, with `status` and `challenge`, as a call short of a scope.
+	 * more; 400, the same in Google's words; 403, one short of the scope a call needs, which its challenge says;
+	 * `"403 bare"`, a 403 that says no more; or only the requests of JSON-RPC method `method`, with `status` and
+	 * `challenge`, as a call short of a scope.
 	 */
 	refusing: Map<string, Refusal>;
 	/**
@@ -92,9 +93,12 @@ type Keys = Omit<Connectors, "call"> & {
 function refusalOf(
 	refused: Refusal | undefined,
 	method: string | undefined,
-): { status: number; challenge?: string } | undefined {
+): { status: number; challenge?: string; says?: string } | undefined {
 	if (refused === 401) {
 		return { status: 401 };
+	}
+	if (refused === 400) {
+		return { status: 400, says: "API key not valid. Please pass a valid API key." };
 	}
 	if (refused === 403) {
 		return { status: 403, challenge: 'Bearer error="insufficient_scope", scope="words"' };
@@ -162,7 +166,7 @@ async function withKeys(
 		if (refusal.challenge !== undefined) {
 			challenge.set("www-authenticate", refusal.challenge);
 		}
-		return new Response("refused", { status: refusal.status, headers: challenge });
+		return new Response(refusal.says ?? "refused", { status: refusal.status, headers: challenge });
 	};
 	const authorization: Keys["authorization"] = {};
 	const at = { now: 1_000 };
@@ -1254,10 +1258,12 @@ test("the owner reading a connector again with their own key is told to try agai
 		await keys.owned.saveKey(OWNER, "dict", "owner-key");
 		const kept = async () => (await keys.harness.snapshot(SignInsDoc, context))?.people[OWNER]?.dict?.key;
 
-		// Refused with a 403, which may concern this read only: their key stays.
-		keys.refusing.set("owner-key", 403);
-		assert.equal(await problemOf(keys.owned.reread(OWNER, "dict")), "keyHeld");
-		assert.equal(await kept(), true);
+		// Refused with a 403, which may concern this read only, or with Google's 400: their key stays.
+		for (const status of [403, 400] as const) {
+			keys.refusing.set("owner-key", status);
+			assert.equal(await problemOf(keys.owned.reread(OWNER, "dict")), "keyHeld", `${status}`);
+			assert.equal(await kept(), true);
+		}
 
 		// Refused with a 401: their key is forgotten, and Settings offers its field again.
 		keys.refusing.set("owner-key", 401);

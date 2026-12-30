@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { MemoryStorage } from "@earendil-works/pi-durable/storage/memory";
-import type { Tool } from "@earendil-works/pi-mcp";
+import { McpHttpError, type Tool } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import type { Agent } from "../src/agent/agent.ts";
 import { buildModels } from "../src/agent/build-models.ts";
@@ -408,7 +408,7 @@ test("the owner's form is refused with its reason: no name, an address that is n
 });
 
 test("a review that waits for the owner's sign-in sends them to sign in on it, and only a confirmed connector to Settings", async () => {
-	let refused = false;
+	let refused: Error | undefined;
 	await withCatalog(
 		async (owned) => {
 			const form = { label: "Signed", sentence: "y", address: "https://signed.example/mcp", signIn: true };
@@ -419,20 +419,24 @@ test("a review that waits for the owner's sign-in sends them to sign in on it, a
 				"confirmed before the owner signed in to read it",
 			);
 
-			// The sign-in made for it, which the server refuses all the same: the review still waits for one.
-			refused = true;
-			assert.equal(await problemOf(owned.readSignedIn(id)), "signInRefused");
-			refused = false;
+			// The sign-in made for it, which the server refuses all the same, or their account: the review still waits.
+			for (refused of [new McpOAuthAuthorizationRequiredError(), new McpHttpError(403, "Forbidden")]) {
+				assert.equal(await problemOf(owned.readSignedIn(id)), "signInRefused");
+			}
+			refused = undefined;
 			await owned.readSignedIn(id);
 			const made = await owned.confirm("me@localhost", id, { modes: {}, sentence: "yours" });
 
-			// Read again as the owner's own connection, which they no longer have: they connect it in Settings.
-			refused = true;
+			// Read again as the owner's own connection, which the server refuses, then one they no longer have: they
+			// connect it in Settings.
+			refused = new McpHttpError(403, "Forbidden");
+			assert.equal(await problemOf(owned.reread("me@localhost", made)), "signInRefused");
+			refused = new McpOAuthAuthorizationRequiredError();
 			assert.equal(await problemOf(owned.reread("me@localhost", made)), "notConnected");
 		},
 		() => {
-			if (refused) {
-				throw new McpOAuthAuthorizationRequiredError();
+			if (refused !== undefined) {
+				throw refused;
 			}
 			return { tools: [tool("look_up")] };
 		},

@@ -204,6 +204,7 @@ const en = {
 	catalogNoAppUrl: "A connector each person signs in to needs the deployment to set APP_URL and CONNECTOR_KEY.",
 	catalogNotConnected: "Connect it first, with your own sign-in or key: Settings, Connectors.",
 	catalogNotSignedIn: "{assistant} has not read its tools yet: sign in first, with “Sign in to read it” below.",
+	catalogRefused: "The server refused: it may want a key, or each person’s own sign-in.",
 	catalogSignInRefused: "The server refused the sign-in, or could not be reached. Try again later.",
 	catalogKeyRefused: "The server refused that key: check it, and type it again.",
 	catalogKeyHeld:
@@ -1219,6 +1220,7 @@ const fr: Record<MessageKey, string> = {
 	catalogNotConnected: "Connecte-le d’abord, avec ta propre connexion ou ta propre clé : Préférences, Connecteurs.",
 	catalogNotSignedIn:
 		"{assistant} n’a pas encore lu ses outils : connecte-toi d’abord, avec « Se connecter pour le lire » plus bas.",
+	catalogRefused: "Le serveur a refusé : il demande peut-être une clé, ou que chacun se connecte.",
 	catalogSignInRefused: "Le serveur a refusé la connexion, ou n’a pas répondu. Réessaie plus tard.",
 	catalogKeyRefused: "Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
 	catalogKeyHeld:
