@@ -39,6 +39,10 @@ test("the composer picks files through its own button and template, shows their 
 	assert.ok(composer.includes('data-progress-label="Envoi… {percent}"'));
 	assert.match(
 		composer,
+		/data-failed-label="Échec de l’envoi" data-unread-label="Lecture impossible\. Si c’est un dossier/,
+	);
+	assert.match(
+		composer,
 		/data-send="true" disabled=""><svg.*?<\/svg><span class="send-spinner"><svg.*?<\/svg><\/span><\/button>/s,
 		"an arrow, then a spinner",
 	);

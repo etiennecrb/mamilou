@@ -2023,7 +2023,7 @@ async function checkLibrary({ context, base, name, at, check }) {
 	const page = await open(context, `${base}/scheduled`);
 	const section = (documents) =>
 		`<section class="library"><p role="status" data-library-status hidden></p>
-		<input type="file" multiple data-library-upload="/notes/1/files" data-uploading="{name}…" data-failed="{name}?" data-refused="{name}: {reason}">
+		<input type="file" multiple data-library-upload="/notes/1/files" data-uploading="{name}…" data-failed="{name}?" data-refused="{name}: {reason}" data-unread="unread">
 		<ul>${documents}</ul></section>`;
 	const answer = (status, body) => (route) => route.fulfill({ status, contentType: "text/html; charset=utf-8", body });
 	const refused = '<li class="file-chip" data-refused><span class="file-chip-meta">too large</span></li>';
@@ -2079,6 +2079,25 @@ async function checkLibrary({ context, base, name, at, check }) {
 		await sleep(300);
 		await answer(200, uploaded)(route);
 	};
+	at("adding a document the browser cannot read");
+	// As a folder dropped: its upload gets no answer, and none of it can be read.
+	upload["a.txt"] = (route) => route.abort();
+	await page.evaluate(() => {
+		File.prototype.stream = () => new ReadableStream({ start: (reading) => reading.error(new Error("a folder")) });
+	});
+	await page.setInputFiles("#notes-main input[data-library-upload]", files[0]);
+	await line
+		.filter({ hasText: "unread" })
+		.waitFor({ timeout: 10_000 })
+		.catch(() => {});
+	const unread = { said: await said(), toasts: await page.locator("#toaster .toast:not([aria-hidden=true])").count() };
+	await page.evaluate(() => delete File.prototype.stream);
+	check(
+		`${name}: a document the browser cannot read says so, not that Mamilou is away`,
+		unread.said === "a.txt: unread" && unread.toasts === 0,
+		JSON.stringify(unread),
+	);
+
 	await page.setInputFiles("#notes-main input[data-library-upload]", files);
 	await press(page.locator('#sidebar a[href="/notes"]'));
 	await page.waitForURL(`${base}/notes`);

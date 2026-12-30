@@ -64,7 +64,8 @@ export function RefusedChip({ name, reason, language }: { name: string; reason: 
 /**
  * The chip app/composer.js shows while a file uploads, a spinner in place of its icon and how much has gone up
  * (`data-progress-label`), then swaps for the server's (`UploadChip` or `RefusedChip`). If the upload gets no such
- * answer, app/composer.js marks it as a refused one, with `data-failed-label`.
+ * answer, app/composer.js marks it as a refused one, with `data-failed-label`, or `data-unread-label` when the browser
+ * could not read the file.
  */
 export function UploadTemplate({ language }: { language: Language }) {
 	return (
@@ -80,6 +81,7 @@ export function UploadTemplate({ language }: { language: Language }) {
 					data-status
 					data-progress-label={t(language, "uploadProgress", { percent: "{percent}" })}
 					data-failed-label={t(language, "uploadFailed")}
+					data-unread-label={t(language, "uploadUnread")}
 				>
 					{t(language, "uploading")}
 				</span>
