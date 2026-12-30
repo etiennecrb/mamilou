@@ -373,6 +373,11 @@ test("a key no header can carry is refused, since the error that sending it give
 			assert.equal(await problemOf(owned.update(made, { key: { header: "x-api-key", value } })), "badKey");
 			assert.equal(await problemOf(owned.builtIn("web", { key: { value } })), "badKey");
 		}
+		// The header is what is wrong here, not the key.
+		for (const header of ["", "x api key"]) {
+			assert.equal(await problemOf(owned.propose("me@localhost", { ...form, header, key: "k" })), "badHeader");
+			assert.equal(await problemOf(owned.update(made, { key: { header, value: "k" } })), "badHeader");
+		}
 		await owned.builtIn("web", { key: { value: " a-key " } });
 		// A service account's key is a JSON file, sent in no header.
 		const value = '{\n  "client_email": "x@example.com", "private_key": "a made-up PRIVATE KEY"\n}';

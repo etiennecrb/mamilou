@@ -425,6 +425,10 @@ test("a person saves their own key in Settings: a refused one is said in place i
 		assert.equal(await connected(), undefined, "nothing kept");
 	}
 
+	// One no header can carry: the form has the key alone, so its words name no header.
+	const unfit = await post(ANN, `/settings/connectors/${id}/key`, { key: "ann…" });
+	assert.match(await unfit.text(), />That key cannot be used: check it, and type it again\.<\/p>/);
+
 	const saved = await post(ANN, `/settings/connectors/${id}/key`, { key: "ann-key" });
 	assert.equal(saved.status, 200);
 	const out = await saved.text();
