@@ -1404,6 +1404,24 @@ async function checkSignedOutSend({ context, url, name, at, check }) {
 	await page.close();
 }
 
+/** A PDF of two pages, the second of which is not one. */
+function damagedPdf() {
+	const parts = [
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << >> >>",
+		"(damaged)",
+	];
+	let pdf = "%PDF-1.4\n";
+	let table = "0000000000 65535 f \n";
+	for (const [index, part] of parts.entries()) {
+		table += `${String(pdf.length).padStart(10, "0")} 00000 n \n`;
+		pdf += `${index + 1} 0 obj\n${part}\nendobj\n`;
+	}
+	const trailer = "trailer << /Size 5 /Root 1 0 R >>";
+	return Buffer.from(`${pdf}xref\n0 5\n${table}${trailer}\nstartxref\n${pdf.length}\n%%EOF`, "latin1");
+}
+
 /**
  * What is refused, or fails, is said: in Mamilou's words when the answer has them, never with what a proxy answers in
  * her place; where it was asked when that place has a line for it, else in a toast, over an open dialog too, and even
@@ -1520,6 +1538,25 @@ async function checkFailures({ context, base, path, name, at, check }) {
 	await choose(page.locator("#entries [data-copy]").first());
 	const copied = await toasts(page);
 	check(`${name}: a copy that fails is said`, copied.said.join().startsWith(own.copyTitle), JSON.stringify(copied));
+
+	at("opening a PDF whose second page is damaged");
+	await page.route("**/damaged.pdf", (route) => route.fulfill({ contentType: "application/pdf", body: damagedPdf() }));
+	await page.evaluate(() => {
+		const link = document.createElement("a");
+		Object.assign(link, { href: "/damaged.pdf", textContent: "damaged.pdf" });
+		Object.assign(link.dataset, { viewFile: "damaged.pdf", pdf: "" });
+		document.getElementById("entries").append(link);
+		link.click();
+		link.remove();
+	});
+	const line = page.locator(".file-preview-pdf > p");
+	await line.waitFor({ timeout: 10_000 }).catch(() => {});
+	const drawn = [await page.locator(".file-preview-pdf > canvas").count(), ...(await line.allTextContents())];
+	check(
+		`${name}: a PDF's page that cannot be drawn says so in its place, among the others`,
+		drawn.join() === "1,Couldn't show page 2.",
+		JSON.stringify(drawn),
+	);
 	await page.close();
 
 	at("typing another name than the app's to delete it");

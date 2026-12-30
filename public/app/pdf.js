@@ -60,6 +60,10 @@ function drawPage(shown, page) {
 				page.failed = true;
 				if (pdfShown === shown) {
 					console.error("could not draw a PDF page", error);
+					// In its place, for a blank sheet would pass for a page with nothing on it.
+					const line = document.createElement("p");
+					line.textContent = shown.failedLabel.replace("{page}", String(page.number));
+					page.canvas.replaceWith(line);
 				}
 			}
 		})
@@ -103,7 +107,7 @@ export function stopPdf() {
  * gets a line saying so instead.
  */
 export async function showPdf(viewer, box, url, file) {
-	const shown = { pages: [] };
+	const shown = { pages: [], failedLabel: box.dataset.pageFailed ?? "" };
 	pdfShown = shown;
 	try {
 		const library = await loadPdfjs(viewer);

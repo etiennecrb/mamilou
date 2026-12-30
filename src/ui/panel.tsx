@@ -188,6 +188,7 @@ function PanelViewer({ language, back }: { language: Language; back?: boolean })
 				data-failed={t(language, "previewFailed")}
 				data-locked={t(language, "previewLocked")}
 				data-page={t(language, "pdfPage", { page: "{page}", count: "{count}" })}
+				data-page-failed={t(language, "pdfPageFailed", { page: "{page}" })}
 			/>
 		</div>
 	);

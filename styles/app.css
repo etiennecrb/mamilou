@@ -941,6 +941,10 @@
 	.file-preview-pdf > canvas {
 		@apply block h-auto w-full rounded-sm bg-white shadow-sm;
 	}
+	/* In the place of a page that could not be drawn. */
+	.file-preview-pdf > p {
+		@apply rounded-sm bg-card px-4 py-8 text-center text-sm text-muted-foreground shadow-sm;
+	}
 	.artifact-name {
 		@apply block truncate text-sm font-medium underline-offset-2 hover:underline;
 	}
