@@ -16,7 +16,15 @@ import type { FileStore } from "../../shared/file-store.ts";
 import { LANGUAGE_NAMES, type Language } from "../../shared/language.ts";
 import { runPython } from "../../shared/python.ts";
 import { sentenceOf } from "../../shared/sentence.ts";
-import { applyDescription, Library, readLibrary } from "./library.ts";
+import {
+	applyDescription,
+	type DescriptionBasis,
+	failDescription,
+	fileAsItWas,
+	Library,
+	type LibraryData,
+	readLibrary,
+} from "./library.ts";
 import type { LibraryNeeds } from "./library-needs.ts";
 
 /** What the sandbox read of a file: the start of its text, and a picture of it, either one or none. */
@@ -249,31 +257,45 @@ type DescriberDeps = {
 	signal: AbortSignal;
 };
 
+/** A file waiting for its description, in library `note`, and what tells it from the same file changed since. */
+type Waiting = { note: number; basis: DescriptionBasis; key: string };
+
 /**
  * Describes the files of every library. One waiting for its description (`describing`) is read in the sandbox and
- * described, a few at a time, whenever a library changes and at every start. One that fails is left marked, and tried
- * again at the next start rather than at every change.
+ * described, a few at a time, whenever a library changes and at every start. One that fails is marked so, and tried
+ * again at the next start, or once a person asks for it again, rather than at every change.
  */
 export function describer(
 	{ harness, store, models, model, signal }: DescriberDeps,
 	{ reading, libraries, charge }: Pick<LibraryNeeds, "reading" | "libraries" | "charge">,
 ) {
 	const describingNow = new Set<string>();
+	/** The ones that failed since the start. */
 	const failed = new Set<string>();
-	const queue: { note: number; id: number; key: string }[] = [];
+	const queue: Waiting[] = [];
 	let running = 0;
 	let planned = false;
 	/** The wait before the next look for files to describe, which `close` stops. */
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	async function describeOne(note: number, id: number): Promise<void> {
-		const data = await readLibrary(harness, note, BACKGROUND_CONTEXT);
-		const file = data.files.find((candidate) => candidate.id === id);
+	/** Commit what `change` makes of library `note`, when it makes anything. */
+	async function changing(note: number, change: (data: LibraryData) => LibraryData | undefined): Promise<void> {
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Library, String(note), null);
+			const next = change(doc);
+			if (next !== undefined) {
+				doc.files = next.files;
+			}
+		}, BACKGROUND_CONTEXT);
+	}
+
+	/** Describe a file whose turn has come, if it is still as it was: one changed meanwhile waits for a turn of its own. */
+	async function describeOne({ note, basis }: Waiting): Promise<void> {
+		const file = fileAsItWas(await readLibrary(harness, note, BACKGROUND_CONTEXT), basis);
 		const env = reading();
 		if (file?.describing === undefined || env === undefined) {
 			return;
 		}
-		const basis = { id, sha: file.current.sha, description: file.description };
 		const bytes = await store.read(file.current.sha);
 		const excerpt = await excerptFile(
 			env,
@@ -293,14 +315,17 @@ export function describer(
 			AbortSignal.any([signal, AbortSignal.timeout(DESCRIBE_TIMEOUT_MS)]),
 			charge,
 		);
-		// Only on the version it was written for: a file changed meanwhile waits for its own.
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Library, String(note), null);
-			const next = applyDescription(doc, basis, written ?? "");
-			if (next !== undefined) {
-				doc.files = next.files;
-			}
-		}, BACKGROUND_CONTEXT);
+		await changing(note, (data) => applyDescription(data, basis, written ?? ""));
+	}
+
+	/** Mark a file whose description failed with `error`. The app closing is no failure: the next start describes it. */
+	async function giveUp({ note, basis, key }: Waiting, error: unknown): Promise<void> {
+		if (signal.aborted) {
+			return;
+		}
+		console.error(`describing library file ${key} failed; the next start tries again`, error);
+		failed.add(key);
+		await changing(note, (data) => failDescription(data, basis));
 	}
 
 	function pump(): void {
@@ -310,13 +335,9 @@ export function describer(
 				return;
 			}
 			running += 1;
-			describeOne(next.note, next.id)
-				.catch((error) => {
-					failed.add(next.key);
-					if (!signal.aborted) {
-						console.error(`describing library file ${next.key} failed; the next start tries again`, error);
-					}
-				})
+			describeOne(next)
+				.catch((error) => giveUp(next, error))
+				.catch((error) => console.error("marking a description as failed did not work", error))
 				.finally(() => {
 					running -= 1;
 					describingNow.delete(next.key);
@@ -338,10 +359,13 @@ export function describer(
 				for (const note of await libraries(harness, BACKGROUND_CONTEXT)) {
 					const data = await readLibrary(harness, note, BACKGROUND_CONTEXT);
 					for (const file of data.files) {
-						const key = `${note}/${file.id}/${file.current.sha}/${file.description}`;
-						if (file.describing !== undefined && !describingNow.has(key) && !failed.has(key)) {
+						const basis = { id: file.id, sha: file.current.sha, description: file.description };
+						const key = `${note}/${basis.id}/${basis.sha}/${basis.description}`;
+						// Asked for again, it is marked as failed no more.
+						const gaveUp = file.describing?.failed === true && failed.has(key);
+						if (file.describing !== undefined && !gaveUp && !describingNow.has(key)) {
 							describingNow.add(key);
-							queue.push({ note, id: file.id, key });
+							queue.push({ note, basis, key });
 						}
 					}
 				}

@@ -83,7 +83,7 @@ export type LibraryVersion = { sha: string; size: number; type: string; at: numb
  * A file in a library. Its name is unique there, and is its path in `library/` or `project/`. Its description says what
  * it is, for the index: written by the person (`you`), or by the assistant from the file, who also tidies the person's
  * once, keeping theirs in `yours`. `describing` marks one the assistant is to write, in `language` when the person's is
- * known, and stays until it is written: a description that failed is tried again at the next start.
+ * known, and stays until it is written: one that `failed` is tried again at the next start, or once asked for again.
  */
 export type LibraryFile = {
 	/** Never given twice in its library. */
@@ -92,7 +92,7 @@ export type LibraryFile = {
 	description: string;
 	describedBy?: "you" | "assistant";
 	yours?: string;
-	describing?: { language?: Language };
+	describing?: { language?: Language; failed?: true };
 	/**
 	 * The language of the person who added it, which its descriptions are written in, its later versions' too: a file the
 	 * assistant handed over comes with none, and the file's own text says too little.
@@ -248,8 +248,30 @@ export function setDescription(data: LibraryData, id: number, text: string, lang
 	return next;
 }
 
+/** Whether Mamilou is to write the description of `file`, or is writing it: not once that failed. */
+export function isDescribing(file: LibraryFile): boolean {
+	return file.describing !== undefined && file.describing.failed !== true;
+}
+
 /** What a description request was asked about, so its answer lands only if the file is still as it was. */
-type DescriptionBasis = { id: number; sha: string; description: string };
+export type DescriptionBasis = { id: number; sha: string; description: string };
+
+/** The file a description was asked about (`basis`), if it is still that version, with that description. */
+export function fileAsItWas(data: LibraryData, basis: DescriptionBasis): LibraryFile | undefined {
+	const file = data.files.find((listed) => listed.id === basis.id);
+	return file?.current.sha === basis.sha && file.description === basis.description ? file : undefined;
+}
+
+/** `data` with a file's description marked as failed, or `undefined` when the file changed meanwhile. */
+export function failDescription(data: LibraryData, basis: DescriptionBasis): LibraryData | undefined {
+	if (fileAsItWas(data, basis) === undefined) {
+		return undefined;
+	}
+	const next = plain(data);
+	const file = fileOf(next, basis.id);
+	file.describing = { ...file.describing, failed: true };
+	return next;
+}
 
 /**
  * `data` with Mamilou's description of a file in place, if the file is still the version it was written from and its
@@ -257,8 +279,7 @@ type DescriptionBasis = { id: number; sha: string; description: string };
  * changed meanwhile, which a later request describes.
  */
 export function applyDescription(data: LibraryData, basis: DescriptionBasis, written: string): LibraryData | undefined {
-	const listed = data.files.find((file) => file.id === basis.id);
-	if (listed === undefined || listed.current.sha !== basis.sha || listed.description !== basis.description) {
+	if (fileAsItWas(data, basis) === undefined) {
 		return undefined;
 	}
 	const next = plain(data);

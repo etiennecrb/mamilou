@@ -6,6 +6,7 @@ import type { ToolCall } from "@earendil-works/pi-ai";
 import type { Child } from "hono/jsx";
 import {
 	type Granted,
+	isDescribing,
 	type LibraryData,
 	type LibraryFile,
 	type LibraryVersion,
@@ -59,9 +60,9 @@ function viewLink(note: number, file: LibraryFile, version: LibraryVersion) {
 	return { href, download: file.name, "data-view-file": file.name, ...contents };
 }
 
-/** A document's description, a line under its name; while Mamilou writes it, a spinner says so. */
+/** A document's description, a line under its name; while Mamilou writes it, a spinner says so, until that fails. */
 function Description({ file, language }: { file: LibraryFile; language: Language }) {
-	if (file.describing !== undefined) {
+	if (isDescribing(file)) {
 		return (
 			<span class="library-file-description">
 				<Spinner />
@@ -210,7 +211,7 @@ function LibraryRow({
 					<span class="library-file-name">{file.name}</span>
 					{compact !== true && <Description file={file} language={language} />}
 					<span class="library-file-meta">
-						{compact === true && file.describing !== undefined ? (
+						{compact === true && isDescribing(file) ? (
 							<>
 								<Spinner />
 								{t(language, "describing")}

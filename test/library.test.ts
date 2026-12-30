@@ -1,7 +1,7 @@
 // Libraries: files are added once, numbered or versioned, Mamilou's descriptions land only on the file they were
-// written for and can be put back, the prompt's index changes only with the family's library, a conversation reads a
-// family file only once it is granted and its project's without asking, and a project collects its conversations'
-// files.
+// written for and can be put back, one that failed is said to be on its way no more, the prompt's index changes only
+// with the family's library, a conversation reads a family file only once it is granted and its project's without
+// asking, and a project collects its conversations' files.
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,7 +18,7 @@ import { FAUX_MODELS } from "../src/config.ts";
 import type { allowed } from "../src/extensions/approvals/gate.ts";
 import { Files, type StoredFile, workspacePath } from "../src/extensions/conversations/files.ts";
 import { Thread } from "../src/extensions/conversations/threads.ts";
-import { describeFile, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
+import { describeFile, describer, excerptFile, FILE_DESCRIPTION_PROMPT } from "../src/extensions/library/describing.ts";
 import {
 	addToLibrary,
 	applyDescription,
@@ -30,6 +30,7 @@ import {
 	type LibraryData,
 	libraryPrompt,
 	libraryShas,
+	readLibrary,
 	removeFromLibrary,
 	requestedFiles,
 	restoreLibraryVersion,
@@ -54,6 +55,7 @@ import {
 } from "../src/ui/library.tsx";
 import { PanelBody } from "../src/ui/panel-overview.tsx";
 import { asking } from "./asking-fixture.ts";
+import { until } from "./until.ts";
 
 const page = (at = 1_000): Source => ({ by: "page", at });
 const sha = (digit: string) => digit.repeat(64);
@@ -606,6 +608,85 @@ test("the sandbox reads a file in a directory of its own, removed after, as an a
 	assert.deepEqual(calls[1]?.slice(0, 3), ["python3", "-I", "-c"]);
 	assert.deepEqual(calls[1]?.slice(4), ["/tmp/describe-1/file.pdf", "application/pdf", "image"]);
 	assert.deepEqual(removed, ["/tmp/describe-1"]);
+});
+
+test("a document whose description failed is no longer said to be described, and is tried again at the next start or once asked for", async (t) => {
+	const NOTE = 7;
+	t.mock.method(console, "error", () => undefined);
+	const ok = <T>(value: T) => ({ ok: true as const, value });
+	const env = {
+		createTempDir: async () => ok("/tmp/describe-1"),
+		writeFile: async () => ok(undefined),
+		exec: async (_argv: string[], options: { onOutput: (text: string, ctx: unknown, info: object) => void }) => {
+			options.onOutput('{"text": "Bail de location"}\n', context, { stream: "stdout" });
+			return ok({ exitCode: 0 });
+		},
+		remove: async () => ok(undefined),
+	} as unknown as ExecutionEnv;
+	const { models, roles } = buildModels(FAUX_MODELS);
+	/** The files read, each a try at describing it, and whether their bytes are there. */
+	const reads: string[] = [];
+	let there = false;
+	const read = async (named: string) => {
+		reads.push(named);
+		return there ? new Uint8Array([1]) : assert.fail("its bytes are gone");
+	};
+	const started = (harness: Harness) =>
+		describer(
+			{
+				harness,
+				store: { read } as unknown as Parameters<typeof describer>[0]["store"],
+				models,
+				model: roles.light.model,
+				signal: new AbortController().signal,
+			},
+			{ reading: () => env, libraries: async () => [NOTE], charge: () => {} },
+		);
+	await withHarness(async (harness) => {
+		const now = () => readLibrary(harness, NOTE, context);
+		const change = (made: (data: LibraryData) => LibraryData) =>
+			harness.commit(async (tx) => {
+				const doc = await tx.doc(Library, String(NOTE), null);
+				Object.assign(doc, made(doc));
+			}, context);
+		const shown = async (compact: boolean) =>
+			html(LibrarySection({ note: NOTE, data: await now(), compact, language: "en", timeZone: "UTC" }));
+		const failed = async () => (await now()).files[0]?.describing?.failed === true;
+
+		const first = started(harness);
+		await change((data) => addToLibrary(data, lease, page(), "separate", "en").data);
+		assert.match(await shown(false), /class="spinner".*Describing…/);
+		assert.match(await shown(true), /class="spinner".*Describing…/);
+		await until(failed, "its description failed");
+		assert.deepEqual(reads, [lease.sha]);
+		assert.match(await shown(false), /<span class="library-file-description">No description yet\.<\/span>/);
+		assert.match(await shown(true), /<span class="library-file-meta">PDF · /);
+		for (const compact of [false, true]) {
+			assert.doesNotMatch(await shown(compact), /class="spinner"|Describing…/);
+		}
+
+		// Another document's change is no reason to try this one again; an empty description saved asks for one.
+		const other = { ...lease, sha: sha("b"), name: "quote.pdf" };
+		await change((data) => addToLibrary(data, other, page(2_000), "separate", "en").data);
+		await until(async () => (await now()).files[1]?.describing?.failed === true, "the other one failed too");
+		assert.deepEqual(reads, [lease.sha, other.sha]);
+		await change((data) => setDescription(data, 1, "", "en"));
+		assert.match(await shown(false), /Describing…/, "asked for again");
+		await until(failed, "it failed again");
+		assert.deepEqual(reads, [lease.sha, other.sha, lease.sha]);
+		// The dev model answers one request at a time: this one alone is left to describe.
+		await change((data) => removeFromLibrary(data, 2));
+		first.close();
+
+		there = true;
+		const next = started(harness);
+		await until(async () => (await now()).files[0]?.description !== "", "the next start described it");
+		assert.deepEqual(reads, [lease.sha, other.sha, lease.sha, lease.sha]);
+		const described = (await now()).files[0];
+		assert.equal(described?.description, "Dev description of lease.pdf.");
+		assert.equal(described.describing, undefined, "no mark is left");
+		next.close();
+	});
 });
 
 const html = async (node: { toString(): string | Promise<string> } | null) => String(await node?.toString());
