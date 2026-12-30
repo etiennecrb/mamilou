@@ -659,6 +659,7 @@ test("a library's section lists its files, each with its description alone, and 
 		"a word, like the page's others",
 	);
 	assert.match(section, /data-library-upload="\/notes\/2\/files"/);
+	assert.match(section, /data-unread="Couldn&#39;t be read\. If it&#39;s a folder, add its files instead\."/);
 	assert.match(section, /href="\/notes\/2\/files\/1\/a{64}\/lease\.pdf"/);
 	assert.doesNotMatch(section, /Improved by Mamilou|\/yours"/, "who tidied it is not the page's business");
 	const describing = addToLibrary(emptyLibrary(), lease, page(), "separate", "en").data;

@@ -15,7 +15,12 @@ const labelled = (label, file, reason = "") =>
  */
 async function addFile(input, file) {
 	const failed = labelled(input.dataset.failed, file);
-	const upload = await new Promise((resolve) => sendFile(file, resolve));
+	const { upload, unread } = await new Promise((resolve) =>
+		sendFile(file, (upload, unread) => resolve({ upload, unread })),
+	);
+	if (unread) {
+		return labelled(input.dataset.refused, file, input.dataset.unread);
+	}
 	const chip = chipOf(upload);
 	const value = chip?.querySelector("input[name=file]")?.value;
 	if (upload.status !== 200 || !value) {

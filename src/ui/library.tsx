@@ -367,6 +367,7 @@ export function LibrarySection({
 					data-uploading={t(language, "libraryUploading", { name: "{name}" })}
 					data-failed={t(language, "libraryUploadFailed", { name: "{name}" })}
 					data-refused={t(language, "libraryUploadRefused", { name: "{name}", reason: "{reason}" })}
+					data-unread={t(language, "uploadUnread")}
 				/>
 			</header>
 			<p class="text-sm text-muted-foreground">{t(language, project ? "projectLibraryHint" : "libraryHint")}</p>

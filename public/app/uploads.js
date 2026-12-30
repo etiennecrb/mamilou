@@ -6,8 +6,24 @@ import { FROM_SCRIPT } from "./requests.js";
 export const draggingFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
 
 /**
+ * Whether the browser can read `file`, its first bytes at least: neither a folder, which a drop gives among its files,
+ * nor a file moved or changed since it was picked.
+ */
+async function canRead(file) {
+	const reader = file.stream().getReader();
+	try {
+		await reader.read();
+		await reader.cancel();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Sends `file` alone in the body to `POST /files`, which stores it as it arrives and answers with its chip: `ended`
- * gets the request once it is over, however it ended, `progress` the share sent so far, and `headers` go with it.
+ * gets the request once it is over, however it ended, `progress` the share sent so far, and `headers` go with it. An
+ * upload whose file the browser cannot read ends like one whose connection is lost: `ended` hears which it was.
  */
 export function sendFile(file, ended, progress, headers = {}) {
 	const request = new XMLHttpRequest();
@@ -18,7 +34,7 @@ export function sendFile(file, ended, progress, headers = {}) {
 			}
 		});
 	}
-	request.addEventListener("loadend", () => ended(request));
+	request.addEventListener("loadend", async () => ended(request, request.status === 0 && !(await canRead(file))));
 	request.open("POST", "/files");
 	request.setRequestHeader("HX-Request", "true");
 	request.setRequestHeader("X-File-Name", encodeURIComponent(file.name));

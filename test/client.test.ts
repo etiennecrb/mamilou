@@ -51,6 +51,9 @@ const requests = (await import(new URL("../public/app/requests.js", import.meta.
 const forms = (await import(new URL("../public/app/forms.js", import.meta.url).href)) as {
 	unsaved(form: unknown): boolean;
 };
+const uploads = (await import(new URL("../public/app/uploads.js", import.meta.url).href)) as {
+	sendFile(file: File, ended: (request: { status: number }, unread: boolean) => void): void;
+};
 
 /** The page's modules whose source has `pattern`. */
 function modulesWith(pattern: RegExp): string[] {
@@ -440,6 +443,35 @@ test("a failed answer is read only for the words it marks as the reader's, in on
 		"requests.js",
 		"uploads.js",
 	]);
+});
+
+test("an upload that gets no answer says whether the browser could not read its file, as it cannot a folder", async (t) => {
+	/** Whether an upload of `file` that ends with `status` is said to have found it unreadable. */
+	const unreadOf = (file: File, status: number) => {
+		class Upload extends EventTarget {
+			status = status;
+			open() {}
+			setRequestHeader() {}
+			send() {
+				this.dispatchEvent(new Event("loadend"));
+			}
+		}
+		Object.assign(globalThis, { XMLHttpRequest: Upload });
+		t.after(() => Reflect.deleteProperty(globalThis, "XMLHttpRequest"));
+		return new Promise<boolean>((resolve) => uploads.sendFile(file, (_, unread) => resolve(unread)));
+	};
+	const file = new File(["words"], "note.txt");
+	const empty = new File([], "empty.txt");
+	const folder = Object.assign(new File([], "Photos"), {
+		stream: () => new ReadableStream({ start: (reading) => reading.error(new DOMException("", "NotFoundError")) }),
+	});
+	assert.deepEqual(
+		await Promise.all([unreadOf(file, 0), unreadOf(empty, 0)]),
+		[false, false],
+		"the connection was lost",
+	);
+	assert.equal(await unreadOf(folder, 0), true);
+	assert.equal(await unreadOf(folder, 502), false, "an answer says what went wrong itself");
 });
 
 test("a live update waits on a form always there only while a field differs from what the server sent or it shows a refusal", async () => {

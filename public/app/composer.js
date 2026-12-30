@@ -130,12 +130,12 @@ function changed(form) {
 	syncSend(form);
 }
 
-function uploadFailed(chip) {
+function uploadFailed(chip, unread) {
 	delete chip.dataset.uploading;
 	chip.dataset.refused = "";
 	const status = chip.querySelector("[data-status]");
 	if (status) {
-		status.textContent = status.dataset.failedLabel ?? "";
+		status.textContent = (unread ? status.dataset.unreadLabel : status.dataset.failedLabel) ?? "";
 	}
 }
 
@@ -172,8 +172,8 @@ function uploadFiles(files) {
 		// Taking the chip off stops its upload (`uploadRequest`).
 		chip.uploadRequest = sendFile(
 			file,
-			// After the answer, a lost connection or the chip taken off.
-			(request) => {
+			// After the answer, a lost connection, a file that cannot be read or the chip taken off.
+			(request, unread) => {
 				// The composer it is in by now, if it was not taken off: a new chat's hands it to its conversation's
 				// (`openComposer`).
 				const taker = chip.closest("#composer");
@@ -185,9 +185,11 @@ function uploadFiles(files) {
 				if (answered) {
 					chip.replaceWith(answered);
 				} else {
-					console.error("upload failed", request.status);
-					uploadFailed(chip);
-					requestFailed(request.status);
+					console.error("upload failed", unread ? "its file cannot be read" : request.status);
+					uploadFailed(chip, unread);
+					if (!unread) {
+						requestFailed(request.status);
+					}
 				}
 				changed(taker);
 			},
