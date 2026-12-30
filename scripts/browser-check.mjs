@@ -15,12 +15,13 @@
 // model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a
 // message's editor, opened from its menu by a long press on a touch screen, and kept while an answer runs; the home
 // composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, an answer's
-// button tapped while the composer is open, the sidebar its own button closes, what Back closes, the sidebar a deleted
-// thread leaves open, a conversation with long content that slides nothing sideways, and no toast as a page comes back
-// to the foreground while its stream reconnects; and a person removed from the family once their address was typed, in a
-// dialog whose list shows when more is below, and the notice that says so, which a finger pushes up and away. What a
-// context changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
-// Before them, it counts what a letter typed in a long conversation costs (`checkCost`).
+// button tapped while the composer is open, the sidebar its own button closes, the focus's ring after a key and not
+// after a touch, what Back closes, the sidebar a deleted thread leaves open, a conversation with long content that
+// slides nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a
+// person removed from the family once their address was typed, in a dialog whose list shows when more is below, and the
+// notice that says so, which a finger pushes up and away. What a context changes is its own, but for the faux apps
+// service's one app, which the contexts take turns with (`withApp`). Before them, it counts what a letter typed in a
+// long conversation costs (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -3218,6 +3219,83 @@ async function checkMisplaced({ context, base, path, name, at, check }) {
 }
 
 /**
+ * On a touch screen, what opens takes the focus without its ring or its tooltip after a touch, a dialog that the phone's
+ * own Return sends included, and with them after a key, on the same screen, one pressed in a frame included. Safari
+ * gives a pressed button no focus, which is what brings the ring up (app/focus.js): the page is made to do the same in
+ * every engine.
+ */
+async function checkFocusRing({ context, base, path, name, at, check }) {
+	at("opening things by touch, then by keys");
+	const asSafari = (tab) =>
+		tab.addInitScript(() => {
+			const pressed = (event) => event.target.closest?.("a, button, summary") && event.preventDefault();
+			addEventListener("mousedown", pressed, true);
+		});
+	const focused = async (page) => {
+		await page.waitForTimeout(400);
+		return page.evaluate(() => {
+			const element = document.activeElement;
+			const said = element.getAttribute("aria-label") ?? element.textContent.trim().slice(0, 20);
+			const tooltip = "tooltip" in element.dataset && getComputedStyle(element, "::before").visibility === "visible";
+			return { on: element === document.body ? "" : said, ring: element.matches(":focus-visible"), tooltip };
+		});
+	};
+	const page = await open(context, `${base}/usage`, asSafari);
+	const tap = async (selector) => {
+		await page.locator(selector).first().tap({ timeout: 5000 });
+		return focused(page);
+	};
+	const key = async (pressed) => {
+		await page.keyboard.press(pressed);
+		return focused(page);
+	};
+	const quiet = ({ on, ring, tooltip }) => on !== "" && !ring && !tooltip;
+
+	const sidebar = await tap("#view .main-sidebar-toggle");
+	const settings = await tap("#person");
+	const closed = await tap("#settings-dialog [data-dialog-close]");
+	const kept = await key("Shift");
+	const tabbed = await key("Tab");
+	await key("Escape");
+	await page.locator("#view .main-sidebar-toggle").focus();
+	const opened = await key("Enter");
+	await key("Escape");
+	await tap("#view .page-title");
+	// A frame before the button, as an app's screen is: the page hears of no key pressed in it.
+	await page.evaluate(() => {
+		const frame = document.createElement("iframe");
+		document.querySelector("#view .main-sidebar-toggle").before(frame);
+		const inside = frame.contentDocument.createElement("button");
+		frame.contentDocument.body.append(inside);
+		inside.focus();
+	});
+	const entered = await key("Tab");
+	await page.goto(`${base}${path}`);
+	await whole(page);
+	const panel = await tap("#view [data-panel-toggle]");
+	await tap("#view [data-panel-close]");
+	await tap("#header-thread-trigger");
+	await tap("#header-thread-menu [data-rename]");
+	const renamed = await key("Enter");
+	await page.close();
+	check(
+		`${name}: after a touch, what opens or closes gives the focus without a ring or a tooltip`,
+		[sidebar, settings, closed, panel, renamed].every(quiet),
+		JSON.stringify({ sidebar, settings, closed, panel, renamed }),
+	);
+
+	check(
+		`${name}: after a key, the focus has its ring, and a button its tooltip, on a touch screen too`,
+		[kept, opened].every(({ on, ring, tooltip }) => on === "Hide sidebar" && ring && tooltip) &&
+			tabbed.ring &&
+			tabbed.on !== closed.on &&
+			entered.on === "Show sidebar" &&
+			entered.ring,
+		JSON.stringify({ kept, tabbed, opened, entered }),
+	);
+}
+
+/**
  * On a phone, a thread deleted from the sidebar leaves it open: another than the page's, the one under it next, whose
  * menu still opens, or the page's own, over whatever takes its place, and with no caret under it, which would bring the
  * keyboard up. A link in it still closes it.
@@ -4118,6 +4196,9 @@ async function sweep(
 		check,
 	});
 	if (narrow) {
+		if (options.hasTouch) {
+			await checkFocusRing({ context: unworked, base, path: withLength, name, at, check });
+		}
 		await checkBack({ context: unworked, base, path: withLength, name, at, check });
 		await checkTurning({ context: unworked, base, path: withLength, name, at, check });
 		await checkMisplaced({ context: unworked, base, path: withLength, name, at, check });
