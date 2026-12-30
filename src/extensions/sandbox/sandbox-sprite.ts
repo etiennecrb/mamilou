@@ -19,10 +19,13 @@ import {
 	conversationDir,
 	conversationSandbox,
 	flushDir,
+	NO_OWNER,
 	OTHER_OWNER,
+	ownerCheck,
 	PYTHON_DIR,
 	SANDBOX_SKILLS_DIR,
 	type Sandbox,
+	SandboxLost,
 	type SandboxOptions,
 	skillsArchive,
 } from "./sandbox.ts";
@@ -176,12 +179,7 @@ mv -f ${SHARED_FOLDERS}.new ${SHARED_FOLDERS}
 cat ${SANDBOX_SKILLS_DIR}/.version 2>/dev/null || true
 `;
 
-/** What the scripts after the setup check first: `$1` is this database's owner ID. */
-const OWNER_CHECK = `set -euo pipefail
-if [ "$(cat /opt/mamilou/owner 2>/dev/null || true)" != "$1" ]; then
-	echo "this Sprite belongs to another Mamilou database" >&2
-	exit ${OTHER_OWNER}
-fi`;
+const OWNER_CHECK = ownerCheck("Sprite", "/opt/mamilou/owner");
 
 /**
  * Run as root before a new conversation's first daemon: whatever is in the Sprite under its ID, `$2`, is another's, and
@@ -289,6 +287,10 @@ async function runAsRoot(
 	const result = await run(sprite, "sudo", ["-n", "bash", "-c", script, step, ...args], input);
 	if (result.exitCode === OTHER_OWNER) {
 		throw new Error(`Sprite ${sprite.name} belongs to another Mamilou database: give this one its own SPRITE_NAME`);
+	}
+	// Destroyed and made again while the app ran: nothing runs there before the setup closes its network again.
+	if (result.exitCode === NO_OWNER) {
+		throw new SandboxLost(`Sprite ${sprite.name} no longer has what the setup made`);
 	}
 	if (result.exitCode !== 0) {
 		throw new Error(`${doing} Sprite ${sprite.name} failed (exit ${result.exitCode}): ${result.stderr.trim()}`);

@@ -28,8 +28,24 @@ export const PYTHON_DIR = "/opt/mamilou/python";
 /** How long a conversation's daemon stays up with nothing to do, so the Sprite can pause, or its container go. */
 const IDLE_MS = 60_000;
 
-/** The setup exits with this when the sandbox already belongs to another database. */
+/** The setup, or a script after it, exits with this when the sandbox belongs to another database. */
 export const OTHER_OWNER = 3;
+/** A script after the setup exits with this when the sandbox names no owner any more: what the setup made is gone. */
+export const NO_OWNER = 66;
+
+/**
+ * What each root script after the setup checks first: that `marker`, a file in `what`, still names this database, `$1`,
+ * as its owner.
+ */
+export const ownerCheck = (what: string, marker: string) => `set -euo pipefail
+if [ ! -e ${marker} ]; then
+	echo "this ${what} no longer has what the setup made" >&2
+	exit ${NO_OWNER}
+fi
+if [ "$(cat ${marker})" != "$1" ]; then
+	echo "this ${what} belongs to another Mamilou database" >&2
+	exit ${OTHER_OWNER}
+fi`;
 
 /**
  * Opens the directory at argv[1] read-only, as a directory, and fsyncs it, as Pi Durable's Node environment does; on
@@ -241,9 +257,14 @@ export type SandboxOptions = {
 };
 
 /**
- * What a backend's `open` throws when what its setup made is gone, such as a volume: the next operation sets up again.
+ * What a backend throws when what its setup made is gone, such as a volume, for the reason `why`: the next operation
+ * sets up again.
  */
-export class SandboxLost extends Error {}
+export class SandboxLost extends Error {
+	constructor(why: string, options?: ErrorOptions) {
+		super(`${why}: the next operation sets the sandbox up again`, options);
+	}
+}
 
 /** `work`, or a failure as soon as `signal` says the call is stopped; `work` itself goes on. */
 export function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
@@ -281,7 +302,7 @@ export class StoppableConnection extends DaemonConnection {
 /**
  * A sandbox from its backend's four parts: `prepare` sets it up (and removes the `forget` conversations, named in
  * `where` in the log), `empty` removes what a conversation's folder holds, `open` starts a conversation's daemon, and
- * `env` makes a conversation's environment on its connection. The setup runs once per process, or again when `open`
+ * `env` makes a conversation's environment on its connection. The setup runs once per process, or again when a backend
  * finds what it made gone, and is shared by every daemon that starts meanwhile; a failure is retried by the next
  * operation rather than remembered. Every daemon waits for it, so an erased conversation's directory is gone before a
  * conversation with its ID (a new root) can run anything.

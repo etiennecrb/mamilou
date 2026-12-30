@@ -25,7 +25,9 @@ import {
 	conversationDir,
 	conversationSandbox,
 	flushDir,
+	NO_OWNER,
 	OTHER_OWNER,
+	ownerCheck,
 	PYTHON_DIR,
 	remoteFields,
 	SANDBOX_SKILLS_DIR,
@@ -84,12 +86,7 @@ echo "daemon $(cat /app/bin/.version 2>/dev/null || true)"
 echo "skills $(cat /app/skills/.version 2>/dev/null || true)"
 `;
 
-/** What each script checks first: `$1` is this database's owner ID. */
-const OWNER_CHECK = `set -euo pipefail
-if [ "$(cat /work/.owner 2>/dev/null || true)" != "$1" ]; then
-	echo "this Docker volume belongs to another Mamilou database" >&2
-	exit ${OTHER_OWNER}
-fi`;
+const OWNER_CHECK = ownerCheck("Docker volume", "/work/.owner");
 
 /**
  * Run as root before a conversation's first container in this process: its folder, which Docker mounts only if it
@@ -198,6 +195,15 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 	const spawn = (container: string | undefined, config: ContainerConfig) => withImage(engine.spawn(container, config));
 
 	/**
+	 * A volume, or a folder in it, removed while the app ran, for the reason `why`: Docker makes an empty volume in its
+	 * place, and the setup that runs again leaves every folder to be made.
+	 */
+	function lost(why: string, options?: ErrorOptions): SandboxLost {
+		folders.clear();
+		return new SandboxLost(why, options);
+	}
+
+	/**
 	 * Run one of the scripts above as root in a short-lived container, with both volumes. `doing` names the step, in the
 	 * script's `$0` and in the error a failure throws.
 	 */
@@ -235,6 +241,9 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 				throw new Error(
 					`Docker volume ${volumes.work} belongs to another Mamilou database: give this one its own SANDBOX_NAME`,
 				);
+			}
+			if (code === NO_OWNER) {
+				throw lost(`Docker volume ${volumes.work} no longer has what the setup made`);
 			}
 			if (code === UNMAPPED) {
 				throw new Error(
@@ -337,15 +346,8 @@ export function openDockerSandbox(options: DockerSandboxOptions): Sandbox {
 				container = await spawn(`${name}-${id}`, config);
 			}
 		} catch (error) {
-			// A volume, or a folder in it, removed while the app ran: Docker makes an empty volume in its place, and the
-			// next operation sets up again, the folders included.
-			if (error instanceof DockerError && /cannot access path|no such volume/i.test(error.message)) {
-				folders.clear();
-				throw new SandboxLost(`${error.message}: the next operation sets the sandbox up again`, {
-					cause: error,
-				});
-			}
-			throw error;
+			const missing = error instanceof DockerError && /cannot access path|no such volume/i.test(error.message);
+			throw missing ? lost(error.message, { cause: error }) : error;
 		}
 		gone.set(id, container.exited);
 		return daemonProcess(engine, container, killGraceMs);
