@@ -124,6 +124,12 @@ const waited = (context) => {
 	return wait === undefined ? 0 : wait.done + (wait.since === undefined ? 0 : Date.now() - wait.since);
 };
 
+/**
+ * How long a context's sweep may take before it fails: well over the five minutes WebKit's longest takes on the slowest
+ * of CI's machines, and well under the job's clock.
+ */
+const SWEEP_MS = 480_000;
+
 /** How long a turn with the app may take before it fails its own context and the next turn starts. */
 const APP_TURN_MS = 120_000;
 
@@ -5674,7 +5680,7 @@ try {
 			try {
 				context = await browser.newContext(options);
 				await within(
-					300_000,
+					SWEEP_MS,
 					`${engine} ${label}`,
 					context,
 					sweep(
