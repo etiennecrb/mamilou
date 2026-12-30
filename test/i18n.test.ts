@@ -1,8 +1,10 @@
 // The interface's copy, in both languages: each says the same thing with the same values, names the assistant as the
 // family does, and French is written with its own marks.
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { type MessageKey, messages, SOFTWARE_NAME } from "../src/i18n.ts";
+import { isMessageKey, type MessageKey, messages, SOFTWARE_NAME } from "../src/i18n.ts";
 
 const KEYS = Object.keys(messages.en) as MessageKey[];
 
@@ -40,5 +42,33 @@ test("wherever a private conversation opens to the family, the copy says that wh
 test("the French copy is written with typographic apostrophes", () => {
 	for (const text of Object.values(messages.fr)) {
 		assert.doesNotMatch(text, /'/);
+	}
+});
+
+test("each refusal of a change gives the values that its sentence on the page quotes", () => {
+	const src = join(import.meta.dirname, "../src");
+	const said = new Set<string>();
+	for (const name of readdirSync(src, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".ts"))) {
+		const source = readFileSync(join(src, name), "utf8");
+		for (const [, given = ""] of source.matchAll(/new (?:Note|Library|Routine|Fork)Error\(([\s\S]*?)\);\n/g)) {
+			for (const [, key = ""] of given.matchAll(/"(\w+)"/g)) {
+				if (isMessageKey(key)) {
+					said.add(key);
+					for (const value of placeholders(messages.en[key]).filter((value) => value !== "assistant")) {
+						assert.match(given.slice(given.indexOf(`"${key}"`)), new RegExp(`[{,]\\s*${value}\\b`), `${name}: ${key}`);
+					}
+				}
+			}
+		}
+	}
+	for (const key of [
+		"nameLong",
+		"noteLong",
+		"otherNamesManyRenamed",
+		"noteLinkGone",
+		"routinePromptLong",
+		"forkBusy",
+	]) {
+		assert.ok(said.has(key), `${key} is among them`);
 	}
 });

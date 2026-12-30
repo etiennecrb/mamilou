@@ -26,6 +26,7 @@ import {
 import { freeName, isNumberOf } from "../../shared/file-names.ts";
 import { formatSize } from "../../shared/file-size.ts";
 import type { Language } from "../../shared/language.ts";
+import { Refusal } from "../../shared/refusal.ts";
 import { withDeltas } from "../../shared/scan.ts";
 import { cleanDescription } from "../../shared/sentence.ts";
 import { changed, type Erasable, markErased, plain, wholeOnErasure } from "../../shared/stored.ts";
@@ -129,8 +130,11 @@ export function emptyLibrary(): LibraryData {
 	return { next: 1, files: [] };
 }
 
-/** A library's error, said as it is: to the model, or on the page. */
-export class LibraryError extends Error {}
+/** Why a change to a library a page may ask for cannot be made. */
+export type LibraryProblem = "libraryGone" | "fileGone" | "fileLost" | "versionGone";
+
+/** A library's refusal, and why. */
+export class LibraryError extends Refusal<LibraryProblem> {}
 
 /** A file to add: stored already, its type from its bytes, its name cleaned. */
 export type NewFile = { sha: string; name: string; size: number; type: string };
@@ -219,7 +223,7 @@ export function addToLibrary(
 function fileOf(data: LibraryData, id: number): LibraryFile {
 	const file = data.files.find((listed) => listed.id === id);
 	if (file === undefined) {
-		throw new LibraryError("There is no such file in the library.");
+		throw new LibraryError("There is no such file in the library.", "fileGone");
 	}
 	return file;
 }
@@ -294,7 +298,7 @@ export function restoreLibraryVersion(data: LibraryData, id: number, at: number,
 	const index = file.versions.findIndex((candidate) => candidate.at === at);
 	const version = file.versions[index];
 	if (version === undefined) {
-		throw new LibraryError("There is no such version.");
+		throw new LibraryError("There is no such version.", "versionGone");
 	}
 	file.versions.splice(index, 1);
 	setCurrent(file, { ...version, at: by.at, by });

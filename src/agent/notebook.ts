@@ -199,7 +199,7 @@ export function notebook(deps: NotebookDeps) {
 						await ownThread(id, person);
 						const target = project === undefined ? undefined : projectNote(await visibleNotes(), project);
 						if (project !== undefined && target === undefined) {
-							throw new NoteError("There is no such project.");
+							throw new NoteError("There is no such project.", "projectGone");
 						}
 						await harness.commit(async (tx) => {
 							for (const version of await versionsOf(tx, id)) {

@@ -150,9 +150,12 @@ test("what a chat saves shows on the Notes page, is corrected in the panel, and 
 		const stale = await app.fetch(
 			htmx(`/notes/${films.id}/body`, `/c/${listed}`, { body: "- [ ] Dune\n- [ ] Alien", revision: "1" }),
 		);
-		assert.match(await stale.text(), /Couldn&#39;t save this change: Films list changed since revision 1/);
+		assert.match(await stale.text(), /Couldn&#39;t save this change\. This note changed since you opened it\./);
 		const refused = await app.fetch(htmx(`/notes/${films.id}/details`, "/notes", { title: "Family", summary: "x" }));
-		assert.match(await refused.text(), /Couldn&#39;t save this change: Family already names Family/);
+		assert.match(
+			await refused.text(),
+			/Couldn&#39;t save this change\. “Family” is taken: another note or project has this name\./,
+		);
 		// The same change from the Notes page's own list answers with the page's content.
 		const fromPage = await app.fetch(
 			new Request(`http://localhost/notes/${films.id}/archive`, {
@@ -247,7 +250,7 @@ test("an answer's change to a note is undone from its chip, done again, and undo
 		assert.equal((await list())?.body, "- [ ] bread", "the version from before the answer is back");
 		const twice = await app.fetch(undo(path, { ...milk, action: "undo" }));
 		assert.equal(twice.status, 409, "a click sent twice finds the note moved");
-		assert.equal(await twice.text(), "Shopping list changed meanwhile: look at it again before undoing.");
+		assert.equal(await twice.text(), "This note changed meanwhile: look at it again first.");
 		[created, added] = await chips();
 		assert.equal(added?.[1], "undone");
 		assert.match(added?.[0] ?? "", /Undone in Shopping list<\/span><\/a><button[^>]*>Redo<\/button>/);
@@ -346,7 +349,7 @@ test("a note an answer started is given to the family from its chip by its owner
 		// A chip drawn before the note changed, and a request that names no revision.
 		const late = await give(started, garden.id, garden.revision - 1);
 		assert.equal(late.status, 409);
-		assert.equal(await late.text(), "Garden list changed meanwhile: look at it again before giving it to the family.");
+		assert.equal(await late.text(), "This note changed meanwhile: look at it again first.");
 		assert.equal((await give(started, garden.id, "")).status, 400);
 		// A note it started that the person made a project since: given from the project's menu, with its conversations.
 		const tent = await note("Camping list");
@@ -400,7 +403,7 @@ test("a note an answer started is given to the family from its chip by its owner
 			undo(`/c/${started}/notes/${garden.id}/undo`, { after: "1", seen, action: "undo" }),
 		);
 		assert.equal(unstart.status, 409, "a page drawn before it was given cannot do it either");
-		assert.match(await unstart.text(), /Garden list was given to the family since/);
+		assert.match(await unstart.text(), /^This note was given to the family since\. To remove it, move it to the trash/);
 		assert.equal((await note("Garden list"))?.state, "active");
 		assert.equal(
 			(await app.fetch(undo(`/c/${added}/notes/${garden.id}/undo`, { before: "1", after: "2", seen, action: "undo" })))
@@ -503,7 +506,7 @@ test("a save the notes refuse answers with the form as it was typed, saying why"
 			"#note-body",
 		);
 		assert.match(text, /^<div id="note-body" class="note-body"><form class="grid gap-2" data-note-form/);
-		assert.match(text, /role="alert"><section>Couldn&#39;t save this change: Books changed since revision 1/);
+		assert.match(text, /role="alert"><section>Couldn&#39;t save this change\. This note changed since you opened it\./);
 		assert.deepEqual(fieldsOf(text), { revision: "1", "was-body": "", body: "- [x] Emma, <twice>" });
 
 		// The details, with what they were opened with too.
@@ -511,14 +514,20 @@ test("a save the notes refuse answers with the form as it was typed, saying why"
 		const typed = { title: "Attic", summary: "To read this year.", aliases: "Novels" };
 		const details = await save(`/notes/${id}/details`, "/notes", { ...opened, ...typed }, "#note-details");
 		assert.match(details, /^<section id="note-details"><form class="form notes-form" data-note-form/);
-		assert.match(details, /role="alert"><section>Couldn&#39;t save this change: Attic already names Attic/);
+		assert.match(
+			details,
+			/role="alert"><section>Couldn&#39;t save this change\. “Attic” is taken: another note or project has this name\./,
+		);
 		assert.deepEqual(fieldsOf(details), { ...opened, ...typed });
 
 		const named = { "was-title": "Attic", "was-summary": "Empty it.", title: "Books", summary: "Empty it by June." };
 		const page = `/projects/${project}`;
 		const about = await save(`${page}/details`, page, named, "#project-details");
 		assert.match(about, /^<section id="project-details"><form class="form notes-form" data-note-form/);
-		assert.match(about, /role="alert"><section>Couldn&#39;t save this change: Books already names Books/);
+		assert.match(
+			about,
+			/role="alert"><section>Couldn&#39;t save this change\. “Books” is taken: another note or project has this name\./,
+		);
 		assert.deepEqual(fieldsOf(about), named);
 
 		// A note moved to the trash meanwhile has no form any more: its view says why the save was refused.
@@ -555,8 +564,11 @@ test("a note's text is saved from a form opened before its title changed, and re
 		const late = await opened();
 		await notes.edit({ note: `#${id}`, title: "Plants", replace: [{ old: "Ivy", new: "ivy" }] });
 		const refused = await save({ ...late, body: "- [ ] Cactus" });
-		assert.match(refused, /Couldn&#39;t save this change: Plants changed since revision/);
-		assert.match(await save(fieldsOf(refused)), /Couldn&#39;t save this change: Plants changed since revision/);
+		assert.match(refused, /Couldn&#39;t save this change\. This note changed since you opened it\./);
+		assert.match(
+			await save(fieldsOf(refused)),
+			/Couldn&#39;t save this change\. This note changed since you opened it\./,
+		);
 		assert.equal((await plants())?.body, "- [ ] Fern\n- [ ] ivy");
 	} finally {
 		await agent.close();

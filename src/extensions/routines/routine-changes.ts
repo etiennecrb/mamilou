@@ -196,7 +196,7 @@ export function routineChanges({ harness, clock: Clock }: RoutineChangesDeps, ne
 	function reached(doc: { routines: Routine[] }, id: number, person: string): Routine {
 		const routine = doc.routines.find((candidate) => candidate.id === id);
 		if (routine === undefined || !reachable(routine, person)) {
-			throw new RoutineError("There is no such schedule.");
+			throw new RoutineError("There is no such schedule.", "routineGone");
 		}
 		return routine;
 	}
@@ -283,11 +283,11 @@ export function routineChanges({ harness, clock: Clock }: RoutineChangesDeps, ne
 					await harness.commit(async (tx) => {
 						const routine = reached(await tx.doc(Routines), id, person);
 						if (routine.archived === true) {
-							throw new RoutineError("It is archived: bring it back first.");
+							throw new RoutineError("It is archived: bring it back first.", "routineArchived");
 						}
 						const runs = (await tx.doc(RoutineRuns, String(id), null)).runs;
 						if (runs.some((run) => run.state === "running")) {
-							throw new RoutineError("A run of it is under way.");
+							throw new RoutineError("A run of it is under way.", "routineRunning");
 						}
 						const at = now();
 						await Clock.openRun(tx, routine, at, at, person);
@@ -327,7 +327,7 @@ export function routineChanges({ harness, clock: Clock }: RoutineChangesDeps, ne
 				mute: (id: number, muted: boolean) =>
 					changeRoutine(id, person, (routine) => {
 						if (routine.owner !== undefined) {
-							throw new RoutineError("Only the family's schedules are muted.");
+							throw new RoutineError("Only the family's schedules are muted.", "routineNotFamilys");
 						}
 						const others = (routine.muted ?? []).filter((email) => email !== person);
 						routine.muted = muted ? [...others, person] : others;
@@ -345,7 +345,7 @@ export function routineChanges({ harness, clock: Clock }: RoutineChangesDeps, ne
 					const { project } = fields;
 					const theirs = project === undefined ? undefined : (await projectsFor(harness, { person }, context))(project);
 					if (project !== undefined && theirs === undefined) {
-						throw new RoutineError("There is no such project.");
+						throw new RoutineError("There is no such project.", "projectGone");
 					}
 					const checked = checkedFields(
 						{ ...fields, family: theirs === undefined ? fields.family : theirs.family },

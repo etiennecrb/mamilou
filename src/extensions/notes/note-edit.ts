@@ -25,6 +25,7 @@ import {
 	nameTaken,
 	noteOf,
 	summaryOf,
+	takenBy,
 	titleOf,
 } from "./note-names.ts";
 import { type Audience, FAMILY, ownerFor } from "./note-readers.ts";
@@ -47,7 +48,9 @@ function occurrences(text: string, part: string): number {
 
 function roomInIndex(data: NotesData) {
 	if (indexed(data).length >= INDEX_MAX) {
-		throw new NoteError(`The index already lists ${INDEX_MAX} notes: archive or merge some first.`);
+		throw new NoteError(`The index already lists ${INDEX_MAX} notes: archive or merge some first.`, "noteIndexFull", {
+			max: INDEX_MAX,
+		});
 	}
 }
 
@@ -76,7 +79,7 @@ function lineAt(lines: readonly string[], line: number, text: string, title: str
 	}
 	const found = lines.flatMap((candidate, index) => (candidate === text ? [index] : []));
 	if (found.length !== 1 || found[0] === undefined) {
-		throw new NoteError(`${title} changed meanwhile: that line is no longer where it was.`);
+		throw new NoteError(`${title} changed meanwhile: that line is no longer where it was.`, "noteLineGone");
 	}
 	return found[0];
 }
@@ -173,11 +176,17 @@ function startedNote(data: NotesData, edit: NoteEdit, by: Source, owner: string 
 	const title = titleOf(edit.note);
 	const other = nameTaken(data, title);
 	if (other !== undefined) {
-		throw new NoteError(`${title} already names ${other.title} (#${other.id}): edit that note instead.`);
+		throw new NoteError(
+			`${title} already names ${other.title} (#${other.id}): edit that note instead.`,
+			...takenBy(title, other),
+		);
 	}
 	const summary = summaryOf(edit.summary ?? "");
 	if (summary === "") {
-		throw new NoteError("Give the new note a summary: its line in the index, saying what it holds and when it helps.");
+		throw new NoteError(
+			"Give the new note a summary: its line in the index, saying what it holds and when it helps.",
+			"summaryMissing",
+		);
 	}
 	roomInIndex(data);
 	const id = data.next;
@@ -224,11 +233,13 @@ function changeState({ edit, by, data, note, said }: Draft) {
 	if (note.project === true && state === "trashed") {
 		throw new NoteError(
 			`${note.title} is a project's note: it stays while the project does. Only the person deletes the project, on its page.`,
+			"noteIsProject",
 		);
 	}
 	if (note.project === true && (by.by !== "page" || edit.project !== true)) {
 		throw new NoteError(
 			`${note.title} is a project's note: only the person archives the project, or brings it back, on its page.`,
+			"noteIsProject",
 		);
 	}
 	if (state === "active") {
@@ -256,7 +267,7 @@ function changeTitle({ edit, data, note, was, said }: Draft) {
 	}
 	const other = nameTaken(data, title, was);
 	if (other !== undefined) {
-		throw new NoteError(`${title} already names ${other.title} (#${other.id}).`);
+		throw new NoteError(`${title} already names ${other.title} (#${other.id}).`, ...takenBy(title, other));
 	}
 	note.title = title;
 	note.aliases = aliasesOf(data, [...note.aliases, was.title], title, was);
@@ -271,7 +282,7 @@ function changeSummary({ edit, note, said }: Draft) {
 	topicOnly(note, "has no summary: the prompt holds it whole.");
 	const summary = summaryOf(edit.summary);
 	if (summary === "") {
-		throw new NoteError("A note's summary cannot be empty.");
+		throw new NoteError("A note's summary cannot be empty.", "summaryMissing");
 	}
 	if (summary !== note.summary) {
 		note.summary = summary;
@@ -335,6 +346,7 @@ function rewriteText({ edit, note, said }: Draft) {
 	if (edit.create !== true && edit.revision !== note.revision && edit.textWas !== markOf(note.body)) {
 		throw new NoteError(
 			`${note.title} changed since revision ${edit.revision}: it is at revision ${note.revision}. Open it again and redo your change on what it holds now.`,
+			"noteRewritten",
 		);
 	}
 	// note_open's heading lines describe the note and are not in it: a rewrite that starts with them would keep them as
@@ -388,7 +400,7 @@ function tickLines({ edit, note, said }: Draft) {
 		const line = lines[at] ?? "";
 		const box = CHECKLIST_LINE.exec(line);
 		if (box === null) {
-			throw new NoteError(`That line of ${note.title} has no box to tick.`);
+			throw new NoteError(`That line of ${note.title} has no box to tick.`, "noteLineGone");
 		}
 		if ((box[2] !== " ") !== change.done) {
 			lines[at] = `${box[1]}[${change.done ? "x" : " "}]${line.slice(box[0].length)}`;
@@ -411,11 +423,15 @@ function checkLength({ special, title, body }: Note, before: number) {
 	if (body.length > NOTE_BODY_MAX) {
 		throw new NoteError(
 			`${title} would hold ${body.length} characters, over a note's ${NOTE_BODY_MAX}: it holds ${before} now. Split it, or move part of it to another note.`,
+			"noteLong",
+			{ count: body.length, max: NOTE_BODY_MAX },
 		);
 	}
 	if (special !== undefined && body.length > SPECIAL_LIMITS[special]) {
 		throw new NoteError(
 			`${title} would hold ${body.length} characters, over its ${SPECIAL_LIMITS[special]}. Rewrite it shorter with text and its revision, merging or dropping lines, or keep in a topic's note what only matters there.`,
+			"noteLong",
+			{ count: body.length, max: SPECIAL_LIMITS[special] },
 		);
 	}
 }
@@ -543,7 +559,7 @@ export function applyEdit(notes: NotesData, edit: NoteEdit, by: Source, audience
 		changeState(draft);
 	}
 	if (note.state === "trashed" && changesMore(edit)) {
-		throw new NoteError(`${note.title} is in the trash: restore it first, with state "active".`);
+		throw new NoteError(`${note.title} is in the trash: restore it first, with state "active".`, "noteInTrash");
 	}
 	changeTitle(draft);
 	changeSummary(draft);

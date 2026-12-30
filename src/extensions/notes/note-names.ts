@@ -1,13 +1,40 @@
 // How a note is named and found: its number, its title and other names, what a name may be, and the error that says
 // which note was meant or why an edit cannot be made.
 
+import { Refusal, type RefusalValues } from "../../shared/refusal.ts";
 import { quote, visibleLine } from "../../shared/text.ts";
 import { NOTE_STATES, NOTE_SUMMARY_MAX, NOTE_TITLE_MAX, type Note, type NotesData } from "./note-model.ts";
 
 export const ALIASES_MAX = 6;
 
-/** An edit that cannot be made, and why, in words shown as they are: to the model, or on the page. */
-export class NoteError extends Error {}
+/** Why an edit a page may ask for cannot be made. */
+export type NoteProblem =
+	| "noteGone"
+	| "nameMissing"
+	| "nameLong"
+	| "nameNumber"
+	| "nameTaken"
+	| "nameTakenBy"
+	| "otherNameBad"
+	| "otherNamesMany"
+	| "otherNamesManyRenamed"
+	| "summaryMissing"
+	| "summaryLong"
+	| "noteLong"
+	| "noteIndexFull"
+	| "noteLineGone"
+	| "noteRewritten"
+	| "noteNewer"
+	| "noteInTrash"
+	| "noteLinkGone"
+	| "noteGiven"
+	| "noteGivenAlready"
+	| "noteIsProject"
+	| "versionGone"
+	| "projectGone";
+
+/** An edit that cannot be made, and why. */
+export class NoteError extends Refusal<NoteProblem> {}
 
 /** A note named by its number, `#12` or `12`. */
 export function numberOf(ref: string): number | undefined {
@@ -56,7 +83,7 @@ function listing(data: NotesData): string {
 export function noteOf(data: NotesData, ref: string): Note {
 	const note = findNote(data, ref);
 	if (note === undefined) {
-		throw new NoteError(`There is no note ${quote(ref)}. The notes: ${listing(data)}.`);
+		throw new NoteError(`There is no note ${quote(ref)}. The notes: ${listing(data)}.`, "noteGone");
 	}
 	return note;
 }
@@ -64,13 +91,16 @@ export function noteOf(data: NotesData, ref: string): Note {
 export function titleOf(value: string): string {
 	const title = visibleLine(value);
 	if (title === "") {
-		throw new NoteError("A note needs a title.");
+		throw new NoteError("A note needs a title.", "nameMissing");
 	}
 	if (title.length > NOTE_TITLE_MAX) {
-		throw new NoteError(`A title is ${NOTE_TITLE_MAX} characters at most: yours has ${title.length}.`);
+		throw new NoteError(`A title is ${NOTE_TITLE_MAX} characters at most: yours has ${title.length}.`, "nameLong", {
+			max: NOTE_TITLE_MAX,
+			count: title.length,
+		});
 	}
 	if (numberOf(title) !== undefined) {
-		throw new NoteError("A title cannot be a number: a number names a note by its id.");
+		throw new NoteError("A title cannot be a number: a number names a note by its id.", "nameNumber");
 	}
 	return title;
 }
@@ -80,6 +110,8 @@ export function summaryOf(value: string): string {
 	if (summary.length > NOTE_SUMMARY_MAX) {
 		throw new NoteError(
 			`A summary is one sentence of ${NOTE_SUMMARY_MAX} characters at most: yours has ${summary.length}.`,
+			"summaryLong",
+			{ max: NOTE_SUMMARY_MAX, count: summary.length },
 		);
 	}
 	return summary;
@@ -99,6 +131,10 @@ export function nameTaken(data: NotesData, name: string, had?: Names): Note | un
 	return findNote({ ...data, notes: others }, name);
 }
 
+/** The problem of a `name` that note `other` keeps (`nameTaken`): its title, or another of its names. */
+export const takenBy = (name: string, other: Note): [NoteProblem, RefusalValues] =>
+	sameName(other.title, name) ? ["nameTaken", { name }] : ["nameTakenBy", { name, note: other.title }];
+
 /**
  * The other names that a note called `title`, whose names were `had`, takes of `values`: each once, and none its title.
  * One that another note has is refused (`nameTaken`), and so are more than a note has.
@@ -114,17 +150,24 @@ export function aliasesOf(data: NotesData, values: readonly string[], title: str
 		if (alias.length > NOTE_TITLE_MAX || numberOf(alias) !== undefined) {
 			throw new NoteError(
 				`${quote(alias)} cannot be a name: a name is ${NOTE_TITLE_MAX} characters at most, not a number.`,
+				"otherNameBad",
+				{ name: alias, max: NOTE_TITLE_MAX },
 			);
 		}
 		const other = nameTaken(data, alias, had);
 		if (other !== undefined) {
-			throw new NoteError(`${quote(alias)} already names ${other.title} (#${other.id}).`);
+			throw new NoteError(`${quote(alias)} already names ${other.title} (#${other.id}).`, ...takenBy(alias, other));
 		}
 		aliases.push(alias);
 	}
 	if (aliases.length > ALIASES_MAX) {
-		const counted = aliases.includes(had.title) ? `, counting its old title, ${quote(had.title)}` : "";
-		throw new NoteError(`A note has ${ALIASES_MAX} other names at most${counted}.`);
+		const renamed = aliases.includes(had.title);
+		const counted = renamed ? `, counting its old title, ${quote(had.title)}` : "";
+		throw new NoteError(
+			`A note has ${ALIASES_MAX} other names at most${counted}.`,
+			renamed ? "otherNamesManyRenamed" : "otherNamesMany",
+			{ max: ALIASES_MAX, old: had.title },
+		);
 	}
 	return aliases;
 }

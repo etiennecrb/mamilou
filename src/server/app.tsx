@@ -25,6 +25,7 @@ import { ErrorPage } from "../ui/error-page.tsx";
 import { APP_PAGE } from "../ui/markdown.ts";
 import { OfflinePage } from "../ui/offline.tsx";
 import { PDFJS_FILES } from "../ui/panel.tsx";
+import { refusalText } from "../ui/refusal-words.ts";
 import { APP_MODULES } from "../ui/shell.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
 import { bareFrameOf } from "./frame.tsx";
@@ -268,7 +269,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 			error instanceof RoutineError ||
 			error instanceof ForkError
 		) {
-			return c.text(error.message, 409);
+			return c.text(refusalText(languageOf(c), error), 409);
 		}
 		// The catalog's, said in the page's language.
 		if (error instanceof CatalogError) {
