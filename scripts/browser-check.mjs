@@ -7,20 +7,20 @@
 // where the focus goes, what a press opens and closes, links in new tabs, a draft kept, the settings dialog, the
 // search, a file in the viewer, a question answered, by a tap and by number keys, three renames at once, a list ticked
 // while someone else changes it, forms kept as the page is drawn around them, the archive a page's search opened, a
-// document refused, a card's answers kept as the transcript is drawn again, a note's change undone from its chip, what
-// rises into place on a send, a message shown as it leaves on a slow network and put back when it fails, a page shown
-// again after a while, which catches up and stays as its reader left it, the draft page the browser kept, which starts
-// again, what goes on and what waits as the reader goes from page to page, a long conversation that opens on its last
-// words, a menu as a popover or, on a touch screen, a sheet, the composer's model picker, an answer's actions with its
-// timing, as buttons on a wide screen and as a menu on a phone, and a message's editor, opened from its menu by a long
-// press on a touch screen, and kept while an answer runs; the home composer's text at the left; and, on a phone, the
-// composer's pill on one line beside an answer's Stop, an answer's button tapped while the composer is open, what Back
-// closes, the sidebar a deleted thread leaves open, a conversation with long content that slides
-// nothing sideways, and no toast as a page comes back to the foreground while its stream reconnects; and a person
-// removed from the family once their address was typed, in a dialog whose list shows when more is below, and the notice
-// that says so, which a finger pushes up and away. What a context changes is its own, but for the faux apps service's
-// one app, which the contexts take turns with (`withApp`). Before them, it counts what a letter typed in a long
-// conversation costs (`checkCost`).
+// document refused, what is said of a change that is refused, a card's answers kept as the transcript is drawn again, a
+// note's change undone from its chip, what rises into place on a send, a message shown as it leaves on a slow network
+// and put back when it fails, a page shown again after a while, which catches up and stays as its reader left it, the
+// draft page the browser kept, which starts again, what goes on and what waits as the reader goes from page to page, a
+// long conversation that opens on its last words, a menu as a popover or, on a touch screen, a sheet, the composer's
+// model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a
+// message's editor, opened from its menu by a long press on a touch screen, and kept while an answer runs; the home
+// composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, an answer's
+// button tapped while the composer is open, what Back closes, the sidebar a deleted thread leaves open, a conversation
+// with long content that slides nothing sideways, and no toast as a page comes back to the foreground while its stream
+// reconnects; and a person removed from the family once their address was typed, in a dialog whose list shows when more
+// is below, and the notice that says so, which a finger pushes up and away. What a context changes is its own, but for
+// the faux apps service's one app, which the contexts take turns with (`withApp`). Before them, it counts what a letter
+// typed in a long conversation costs (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -749,25 +749,19 @@ async function checkAhead(browser, options, base, name) {
 			[almanac, setting],
 		);
 		await page.locator("#composer-model-trigger").click();
-		await page.locator('#composer [data-model-option]:not([aria-checked="true"])').click();
+		const chosen = await page.locator('#composer [data-model-option]:not([aria-checked="true"])').evaluate((option) => {
+			option.click();
+			return document.querySelector("#composer [data-model-name]").textContent;
+		});
 		await page.waitForTimeout(500);
 		const lost = await controls();
 		await context.setOffline(false);
-		await page
-			.waitForFunction(
-				(model) => document.querySelector("#composer [data-model-name]").textContent === model,
-				saved.model,
-				{ timeout: 5000 },
-			)
-			.catch(() => {});
+		await page.waitForTimeout(500);
 		const backOnline = await controls();
 		check(
-			`${name}: a switch turned with no network goes back, and so does a model picked, once there is one`,
-			lost.connector === saved.connector &&
-				lost.setting === saved.setting &&
-				lost.model !== saved.model &&
-				JSON.stringify(backOnline) === JSON.stringify(saved),
-			JSON.stringify({ saved, lost, backOnline }),
+			`${name}: a switch turned or a model picked with no network goes back`,
+			chosen !== saved.model && [lost, backOnline].every((shown) => JSON.stringify(shown) === JSON.stringify(saved)),
+			JSON.stringify({ saved, chosen, lost, backOnline }),
 		);
 		steps.set(context, "saving a setting on another device");
 		/** Whether Settings has the connector's switch on, and what it says of notifications on this device. */
@@ -1411,6 +1405,184 @@ async function checkSignedOutSend({ context, url, name, at, check }) {
 }
 
 /**
+ * What is refused, or fails, is said: in Mamilou's words when the answer has them, never with what a proxy answers in
+ * her place; where it was asked when that place has a line for it, else in a toast, over an open dialog too, and even
+ * once what asked left the page. What did not change shows what holds, and what was typed stays. `path` is a
+ * conversation's page, and `context` one whose requests can be answered. A refusal is an error in the console: the
+ * pages are not watched for them.
+ */
+async function checkFailures({ context, base, path, name, at, check }) {
+	const words = "Someone else changed it meanwhile.";
+	const hers = {
+		status: 409,
+		headers: { "app-reason": "1", "content-type": "text/plain; charset=utf-8" },
+		body: words,
+	};
+	const proxys = { status: 413, contentType: "text/html", body: "<h1>413 Request Entity Too Large</h1>" };
+	/** Answers the next request of `page` for `url` with `answer`, a moment after it is sent. */
+	const answering = (page, url, answer) =>
+		page.route(
+			url,
+			async (route) => {
+				await sleep(200);
+				await route.fulfill(answer);
+			},
+			{ times: 1 },
+		);
+	/** Presses `item`, its menu opened first: a closed one takes no press. */
+	const choose = (item) =>
+		item.evaluate((element) => {
+			element.closest(".dropdown-menu")?.open?.();
+			element.click();
+		});
+	/** What the toasts of `page` say, once the answer came, and whether the last one can be reached. */
+	const toasts = async (page) => {
+		await page.waitForTimeout(800);
+		return page.evaluate(() => {
+			const shown = [...document.querySelectorAll("#toaster .toast:not([aria-hidden=true])")];
+			const box = shown.at(-1)?.getBoundingClientRect();
+			const front = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+			return {
+				said: shown.map((toast) =>
+					[...toast.querySelectorAll("h2, p")].map((part) => part.textContent.trim()).join(" "),
+				),
+				reached: shown.at(-1)?.contains(front) === true,
+			};
+		});
+	};
+
+	at("being refused a model");
+	const page = await open(context, `${base}${path}`);
+	const own = await page.evaluate(() => ({ ...document.getElementById("toaster").dataset }));
+	const model = () => page.locator("#composer [data-model-name]").textContent();
+	const held = await model();
+	await answering(page, "**/model", hers);
+	// Read at once: the refusal is on its way.
+	const picked = await page.locator('#composer [data-model-option]:not([aria-checked="true"])').evaluate((option) => {
+		option.closest(".dropdown-menu").open();
+		option.click();
+		return document.querySelector("#composer [data-model-name]").textContent;
+	});
+	const why = await toasts(page);
+	const back = await model();
+	check(
+		`${name}: a model refused says why, and the composer shows the one the conversation is on`,
+		picked !== held && back === held && why.said.join() === words,
+		JSON.stringify({ held, picked, back, why }),
+	);
+
+	at("being refused what the page asks");
+	// A phone's sidebar, closed, takes no press.
+	const closed = () => page.evaluate(() => document.getElementById("sidebar").getAttribute("aria-hidden") === "true");
+	if (await closed()) {
+		await press(page.locator("#view .main-sidebar-toggle"));
+	}
+	const star = page.locator("#threads [hx-post$='/pin']").first();
+	await answering(page, "**/pin", proxys);
+	await choose(star);
+	const foreign = await toasts(page);
+	await answering(page, "**/pin", hers);
+	await star.evaluate((button) => {
+		button.closest(".dropdown-menu").open();
+		button.click();
+		// The conversation goes from the list before the answer comes.
+		button.closest("li").remove();
+	});
+	const gone = await toasts(page);
+	check(
+		`${name}: what is refused is said, by a proxy too, though what asked it has left the page`,
+		foreign.said.join() === `${own.refusedTitle} ${own.refusedDetail}` && gone.said.join() === words,
+		JSON.stringify({ foreign, gone }),
+	);
+
+	at("being refused a setting, in its dialog");
+	await press(page.locator("[data-dialog-open=settings-dialog]").first());
+	const setting = page.locator("#settings-dialog [role=switch][hx-post='/settings/connectors/family-apps']");
+	const on = await setting.isChecked();
+	await answering(page, "**/settings/connectors/*", hers);
+	await press(setting);
+	const over = await toasts(page);
+	const same = (await setting.isChecked()) === on;
+	await page.keyboard.press("Escape");
+	await page.waitForTimeout(300);
+	const left = await page.evaluate(() => document.getElementById("toaster").closest("dialog")?.id);
+	check(
+		`${name}: what an open dialog is refused is said over it, and its switch goes back`,
+		over.said.join() === words && over.reached && same && left === undefined,
+		JSON.stringify({ over, same, left }),
+	);
+
+	at("copying where the browser refuses it");
+	await page.evaluate(() => {
+		const writeText = () => Promise.reject(new Error("refused"));
+		Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+	});
+	await choose(page.locator("#entries [data-copy]").first());
+	const copied = await toasts(page);
+	check(`${name}: a copy that fails is said`, copied.said.join().startsWith(own.copyTitle), JSON.stringify(copied));
+	await page.close();
+
+	at("typing another name than the app's to delete it");
+	const apps = await open(context, `${base}/apps`);
+	await choose(apps.locator("[data-app-delete]").first());
+	const typed = apps.locator("#app-delete-form input[name=confirm]");
+	await typed.fill("another");
+	await press(apps.locator("button[form=app-delete-form]"));
+	await apps.waitForTimeout(800);
+	const refused = await apps.evaluate(() => {
+		const line = document.getElementById("app-delete-refusal");
+		const box = line.getBoundingClientRect();
+		return {
+			said: line.textContent,
+			seen: document.elementFromPoint(box.left + 10, box.top + box.height / 2) === line,
+			typed: line.closest("form").elements.confirm.value,
+		};
+	});
+	check(
+		`${name}: an app whose name is mistyped stays, its dialog saying why`,
+		/nothing was deleted\.$/.test(refused.said) && refused.seen && refused.typed === "another",
+		JSON.stringify(refused),
+	);
+	await apps.close();
+
+	at("saving a schedule with no day of the week");
+	const schedules = await open(context, `${base}/scheduled`);
+	await choose(schedules.locator("#notes-main [hx-get^='/scheduled/'][hx-get$='/edit']").first());
+	const form = schedules.locator("#notes-main form[data-note-form]");
+	await form.locator("[name=title]").fill("Another title");
+	await form.evaluate((node) => {
+		node.querySelector("[name=repeat][value=weekly]").click();
+		for (const day of node.querySelectorAll("[name=days]:checked")) {
+			day.click();
+		}
+	});
+	const save = form.locator("button[type=submit]");
+	await save.scrollIntoViewIfNeeded();
+	await press(save);
+	await schedules.waitForTimeout(800);
+	const again = await form.evaluate((node) => {
+		const alert = node.querySelector("[role=alert]");
+		const box = alert?.getBoundingClientRect();
+		const front = box && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+		return {
+			said: alert?.textContent.trim(),
+			seen: alert?.contains(front) === true,
+			title: node.elements.title.value,
+			repeat: node.elements.repeat.value,
+		};
+	});
+	check(
+		`${name}: a form refused comes back as it was typed, and shows why to whoever pressed its Save`,
+		again.said?.endsWith("Pick at least one day of the week.") &&
+			again.seen &&
+			again.title === "Another title" &&
+			again.repeat === "weekly",
+		JSON.stringify(again),
+	);
+	await schedules.close();
+}
+
+/**
  * A page shown again after a while, on a phone that slept say, connects again for what it missed and stays as the
  * reader left it: what they were writing in the open question's card `page` shows, in a message's editor or in a
  * dialog, and an open dialog itself. The transcript it shows is not sent again.
@@ -1814,7 +1986,7 @@ async function checkLibrary({ context, base, name, at, check }) {
 	const page = await open(context, `${base}/scheduled`);
 	const section = (documents) =>
 		`<section class="library"><p role="status" data-library-status hidden></p>
-		<input type="file" multiple data-library-upload="/notes/1/files" data-uploading="{name}…" data-failed="{name}?">
+		<input type="file" multiple data-library-upload="/notes/1/files" data-uploading="{name}…" data-failed="{name}?" data-refused="{name}: {reason}">
 		<ul>${documents}</ul></section>`;
 	const answer = (status, body) => (route) => route.fulfill({ status, contentType: "text/html; charset=utf-8", body });
 	const refused = '<li class="file-chip" data-refused><span class="file-chip-meta">too large</span></li>';
@@ -3073,7 +3245,8 @@ async function checkPresses({ page, narrow, name, at, check }) {
 		const field = page.locator("#rename-form input[name=title]");
 		await field.fill("Kitchen works");
 		const box = await field.boundingBox();
-		const frame = await page.locator("#rename-dialog > div").boundingBox();
+		// Its first box: the page's notices are in it too, while it is open.
+		const frame = await page.locator("#rename-dialog > :first-child").boundingBox();
 		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 		await page.mouse.down();
 		await page.mouse.move(frame.x - 60, box.y + box.height / 2, { steps: 6 });
@@ -3246,7 +3419,7 @@ async function sweep(
 
 	// A phone's page coming back to the foreground: its stream errors as the network wakes and opens again past its own
 	// grace, and no toast says Mamilou cannot be reached; a device still offline once the resume's grace ends gets
-	// one, and so does a gateway's error meanwhile. The page's visibility, the network and the stream's events are
+	// one, and so does a gateway's error meanwhile, though what it answered is said to be lost at once. The page's visibility, the network and the stream's events are
 	// stubbed, as app/connection.js reads them. It waits out the page's own graces, some 20 s: in a tab of its own,
 	// beside the checks that follow, and read in its place below.
 	const narrow = options.viewport.width < 768;
@@ -3288,25 +3461,26 @@ async function sweep(
 			await sleep(4500);
 			const offline = [...new Set(said)];
 			// Back online, a gateway answers a request in Mamilou's place, and nothing the page's stream, which connects
-			// again: said once the wait ends.
+			// again: that request was lost, which is said at once, and that she cannot be reached once the wait ends.
 			window.fetch = () => new Promise(() => {});
 			online = true;
 			dispatchEvent(new Event("online"));
 			said.length = 0;
-			document.body.dispatchEvent(
-				new CustomEvent("htmx:responseError", { bubbles: true, detail: { xhr: { status: 502 }, elt: document.body } }),
-			);
+			const xhr = Object.assign(new EventTarget(), { status: 502, getResponseHeader: () => null });
+			const detail = { xhr, elt: document.body, requestConfig: { verb: "get" } };
+			document.body.dispatchEvent(new CustomEvent("htmx:beforeSend", { bubbles: true, detail }));
+			xhr.dispatchEvent(new Event("load"));
 			await sleep(4000);
-			const held = said.length;
+			const held = [...new Set(said)];
 			await sleep(4500);
-			const gateway = [...new Set(said)];
+			const gateway = [...new Set(said)].filter((title) => !held.includes(title));
 			return {
 				back,
 				waiting,
 				offline,
 				held,
 				gateway,
-				expected: [toaster.dataset.offlineTitle, toaster.dataset.unreachableTitle],
+				expected: [toaster.dataset.offlineTitle, toaster.dataset.unreachableTitle, toaster.dataset.lostTitle],
 			};
 		});
 		await resuming.close();
@@ -3851,7 +4025,7 @@ async function sweep(
 		);
 		check(
 			`${name}: a gateway's error while the page comes back is said once the wait ends`,
-			resumed.held === 0 && resumed.gateway.join() === resumed.expected[1],
+			resumed.held.join() === resumed.expected[2] && resumed.gateway.join() === resumed.expected[1],
 			JSON.stringify(resumed),
 		);
 	}
@@ -3988,6 +4162,7 @@ async function sweep(
 	await checkWaking({ page: asking, name, at, check });
 	await checkSignedOut({ context: unworked, url: asking.url(), name, at, check });
 	await checkSignedOutSend({ context: unworked, url: asking.url(), name, at, check });
+	await checkFailures({ context: unworked, base, path: withFile, name, at, check });
 	await option.waitFor({ timeout: 15_000 });
 	await option.click();
 	await idle(asking);

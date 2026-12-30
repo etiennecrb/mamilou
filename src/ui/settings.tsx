@@ -85,10 +85,13 @@ function SettingsSection({
 	);
 }
 
+/** The id of the line under the picture's buttons that says why it was not changed. */
+const PICTURE_REFUSAL = "settings-picture-refusal";
+
 /**
  * Their picture, or initial, with their name and address and the buttons that change and remove it, the first row of
  * You. A picture picked goes up as the small square app/settings.js draws from it (`data-picture-input`), and the
- * answer is this again, with the sidebar's foot out of band; a picture refused shows `data-picture-error`.
+ * answer is this again, with the sidebar's foot out of band; refused, a line under the buttons says why.
  */
 export function SettingsPicture({ viewer, language }: { viewer: Viewer; language: Language }) {
 	return (
@@ -107,7 +110,7 @@ export function SettingsPicture({ viewer, language }: { viewer: Viewer; language
 						hx-encoding="multipart/form-data"
 						hx-target="#settings-picture"
 						hx-swap="outerHTML"
-						data-picture-form
+						data-refusal={PICTURE_REFUSAL}
 					>
 						<input type="file" name="picture" accept="image/*" hidden data-picture-input />
 						<button class="btn" data-variant="outline" data-size="sm" type="button" data-picture-pick>
@@ -123,14 +126,19 @@ export function SettingsPicture({ viewer, language }: { viewer: Viewer; language
 							hx-post="/settings/picture/remove"
 							hx-target="#settings-picture"
 							hx-swap="outerHTML"
+							data-refusal={PICTURE_REFUSAL}
 						>
 							{t(language, "removePicture")}
 						</button>
 					)}
 				</div>
-				<p class="text-xs text-destructive" role="alert" hidden data-picture-error>
-					{t(language, "pictureUnreadable")}
-				</p>
+				<p
+					id={PICTURE_REFUSAL}
+					class="text-xs text-destructive"
+					role="alert"
+					data-unreadable={t(language, "pictureUnreadable")}
+					hidden
+				/>
 			</div>
 		</div>
 	);
@@ -140,12 +148,13 @@ export function SettingsPicture({ viewer, language }: { viewer: Viewer; language
 const APPS_SETTINGS = "settings-apps";
 
 /**
- * Where their apps' card goes in You, fetched from `/settings/apps` the first time You is seen, so a page load asks
- * nothing: the card in its place (`AppsSettings`), or nothing, which takes the slot away, without the deployment's own
- * Cliquet or when the owner turned building apps off for them. Empty, it has no height to show while it waits.
+ * Where their apps' card goes in You, fetched from `/settings/apps` as You is seen, so a page load asks nothing: the
+ * card in its place (`AppsSettings`), or nothing, which takes the slot away, without the deployment's own Cliquet or
+ * when the owner turned building apps off for them. One that failed is asked again the next time. Empty, it has no
+ * height to show while it waits.
  */
 function AppsSettingsSlot() {
-	return <div id={APPS_SETTINGS} hx-get="/settings/apps" hx-trigger="intersect once" hx-swap="outerHTML" />;
+	return <div id={APPS_SETTINGS} hx-get="/settings/apps" hx-trigger="intersect" hx-swap="outerHTML" />;
 }
 
 /**

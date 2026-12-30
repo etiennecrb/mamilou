@@ -222,7 +222,12 @@ function NotePane({ language, back, note }: { language: Language; back?: boolean
 			<PaneHeader back={back} language={language}>
 				<h2 class="panel-title">{t(language, "note")}</h2>
 			</PaneHeader>
-			<div class="panel-scroll overflow-x-hidden" data-note-scroll data-failed={t(language, "noteFailed")}>
+			<div
+				class="panel-scroll overflow-x-hidden"
+				data-note-scroll
+				data-refusal=""
+				data-failed={t(language, "noteFailed")}
+			>
 				{note ?? <NoteRegion>{null}</NoteRegion>}
 			</div>
 		</div>

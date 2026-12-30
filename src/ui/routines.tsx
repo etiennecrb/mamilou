@@ -13,7 +13,6 @@ import type { Language } from "../shared/language.ts";
 import { dateFormat, weekdayName } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { ErrorAlert } from "./form.tsx";
 import {
 	ArchiveIcon,
 	ArchiveRestoreIcon,
@@ -411,11 +410,7 @@ function soonestFirst(a: RoutineItem, b: RoutineItem): number {
  * then the family's, each the next to run first, then the archived ones, folded; without any, how to ask Mamilou for
  * one.
  */
-export function RoutinesView({
-	items,
-	error,
-	...props
-}: { items: readonly RoutineItem[]; error?: string } & RoutineListProps) {
+export function RoutinesView({ items, ...props }: { items: readonly RoutineItem[] } & RoutineListProps) {
 	const kept = items.filter((item) => item.routine.archived !== true);
 	const yours = kept.filter((item) => item.routine.owner !== undefined).sort(soonestFirst);
 	const familys = kept.filter((item) => item.routine.owner === undefined).sort(soonestFirst);
@@ -425,7 +420,6 @@ export function RoutinesView({
 	const soonest = kept.filter((item) => item.routine.paused !== true && item.next !== undefined).sort(soonestFirst)[0];
 	return (
 		<div class="notes">
-			<ErrorAlert error={error} />
 			{items.length === 0 && (
 				<EmptyState
 					icon={<ClockIcon />}

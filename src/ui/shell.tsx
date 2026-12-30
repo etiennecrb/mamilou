@@ -121,7 +121,7 @@ function StopReading({ language }: { language: Language }) {
 				type="button"
 				data-started-label={t(language, "readingAloud")}
 				data-stopped-label={t(language, "readingStopped")}
-				data-failed-label={t(language, "voiceSpeakFailed")}
+				data-failed-label={t(language, "readingFailed")}
 			>
 				<StopIcon />
 				{t(language, "stopReading")}
@@ -352,21 +352,40 @@ export function Shell({
 				<ThreadDialogs projects={projectsOf(notes, conversations)} language={language} />
 				<ConfirmDialog language={language} />
 				<ImageViewer language={language} />
-				{/* Where app/connection.js says that Mamilou cannot be reached, that the sign-in ended or that a request
-				    failed: Basecoat's toaster, with the words it uses. */}
-				<div
-					id="toaster"
-					class="toaster"
-					data-offline-title={t(language, "toastOfflineTitle")}
-					data-offline-detail={t(language, "toastOfflineDetail")}
-					data-unreachable-title={t(language, "toastUnreachableTitle")}
-					data-unreachable-detail={t(language, "toastUnreachableDetail")}
-					data-signed-out-title={t(language, "toastSignedOutTitle")}
-					data-signed-out-detail={t(language, "toastSignedOutDetail")}
-					data-signed-out-action={t(language, "toastSignIn")}
-					data-failed-title={t(language, "toastFailedTitle")}
-					data-failed-detail={t(language, "toastFailedDetail")}
-				/>
+				{/* Where app/connection.js says that Mamilou cannot be reached, that the page no longer updates itself or is
+				    gone, that the sign-in ended or that a request failed or was refused: Basecoat's toaster, with the words it
+				    uses. Each `reason` says the same in a sentence, for the place a request was made from (`whyFailed`). Its
+				    box goes in an open dialog, whose look is for what is right inside it (app/dialogs.js). */}
+				<div class="contents" data-notices>
+					<div
+						id="toaster"
+						class="toaster"
+						data-offline-title={t(language, "toastOfflineTitle")}
+						data-offline-detail={t(language, "toastOfflineDetail")}
+						data-unreachable-title={t(language, "toastUnreachableTitle")}
+						data-unreachable-detail={t(language, "toastUnreachableDetail")}
+						data-stale-title={t(language, "toastStaleTitle")}
+						data-stale-detail={t(language, "toastStaleDetail")}
+						data-gone-title={t(language, "toastGoneTitle")}
+						data-gone-detail={t(language, "toastGoneDetail")}
+						data-signed-out-title={t(language, "toastSignedOutTitle")}
+						data-signed-out-detail={t(language, "toastSignedOutDetail")}
+						data-signed-out-action={t(language, "toastSignIn")}
+						data-failed-title={t(language, "toastFailedTitle")}
+						data-failed-detail={t(language, "toastFailedDetail")}
+						data-lost-title={t(language, "toastFailedTitle")}
+						data-lost-detail={t(language, "toastLostDetail")}
+						data-refused-title={t(language, "toastFailedTitle")}
+						data-refused-detail={t(language, "toastRefusedDetail")}
+						data-copy-title={t(language, "toastCopyTitle")}
+						data-share-title={t(language, "toastShareTitle")}
+						data-offline-reason={t(language, "whyOffline")}
+						data-unreachable-reason={t(language, "whyUnreachable")}
+						data-signed-out-reason={t(language, "whySignedOut")}
+						data-failed-reason={t(language, "toastFailedDetail")}
+						data-refused-reason={t(language, "whyRefused")}
+					/>
+				</div>
 				{/* The one live region: app/transcript.js says here, once, that an answer finished, rather than on every
 				    snapshot. */}
 				<div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true" />

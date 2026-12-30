@@ -20,9 +20,9 @@
 //   view, arguments and role, and reads the screen there (the route's `layout` query) rather than as the chip showed
 //   it, so that the person stays where they went, as who they chose.
 
-import { answered, fetchFailed } from "./connection.js";
+import { answered, fetchFailed, requestFailed, whyFailed } from "./connection.js";
 import { SCREEN_MAX_HEIGHT, screenHost } from "./mcp-apps.js";
-import { request, SIGN_IN_ENDED } from "./requests.js";
+import { reasonIn, request } from "./requests.js";
 
 const root = document.documentElement;
 /** What the frame is told the host is. */
@@ -91,34 +91,28 @@ export function showLine(box, text) {
 
 /**
  * Sends `body` to one of the box's routes as JSON, with htmx's header every write needs, and gives its answer. A
- * failure says why, in the route's words when it has some; the page's toast says it too when Mamilou did not answer, or
- * the sign-in ended, whose answer is a proxy's.
+ * failure says why, for the screen to show: in the route's words for the person when it has some, or by its status. The
+ * page's toast says it too while Mamilou cannot be reached, or once the sign-in ended.
  */
-async function send(box, route, body) {
-	let response;
-	try {
-		response = await request(route, {
-			method: "POST",
-			headers: { "content-type": "application/json", "hx-request": "true" },
-			body: JSON.stringify(body),
-		});
-	} catch (error) {
-		fetchFailed(error);
-		throw new Error(box.dataset.failed ?? "No answer.");
-	}
+async function send(route, body) {
+	const response = await request(route, {
+		method: "POST",
+		headers: { "content-type": "application/json", "hx-request": "true" },
+		body: JSON.stringify(body),
+	}).catch(({ status }) => ({ status }));
 	if (!response.ok) {
-		fetchFailed(response);
-		const said = response.status === SIGN_IN_ENDED ? box.dataset.failed : await response.text().catch(() => "");
-		throw new Error(said || `HTTP ${response.status}`);
+		const words = response.headers && (await reasonIn(response));
+		requestFailed(response.status, true);
+		throw new Error(whyFailed(response.status, words));
 	}
 	return response;
 }
 
 /** A button's call, sent to the box's route; the result comes back. */
-const callFor = async (box, name, args) => (await send(box, box.dataset.screenCall, { name, arguments: args })).json();
+const callFor = async (box, name, args) => (await send(box.dataset.screenCall, { name, arguments: args })).json();
 
 /** A screen's message for the person, sent to the box's route, which adds it to the conversation as the app's. */
-const messageFor = (box, text) => send(box, box.dataset.screenMessage, { text, sent: crypto.randomUUID() });
+const messageFor = (box, text) => send(box.dataset.screenMessage, { text, sent: crypto.randomUUID() });
 
 /** Where the screen of `box` laid itself out last (`layouts`), when that is the chip it shows now. */
 function layoutOf(box) {
@@ -282,11 +276,27 @@ function show(box, screen) {
 	}
 }
 
+/** The pages that draw screens, by their address, which answered since this one loaded. */
+const renderers = new Set();
+/**
+ * Rejects unless the page at `renderer`, which draws a screen, answers: the frame that loads it would show whatever a
+ * proxy answers in its place, and say nothing of it.
+ */
+async function reach(renderer) {
+	if (!renderers.has(renderer)) {
+		await request(renderer, { method: "HEAD" }).then(answered);
+		renderers.add(renderer);
+	}
+}
+
 /** The screen of `box` read and drawn: once when it opens, again when it is laid out afresh. */
 export async function mountScreen(box) {
 	const asked = box.dataset.screenSrc;
 	try {
 		const screen = await screenIn(box, asked);
+		if (screen.renderer) {
+			await reach(screen.renderer);
+		}
 		// Another screen may have taken the box meanwhile, or the reader gone to another page: this one is read again as they
 		// come back.
 		if (box.dataset.screenSrc === asked && document.contains(box)) {

@@ -74,6 +74,37 @@ document.addEventListener(
 );
 
 // --- The composer's model picker ------------------------------------------------------------------------------
+/** The entry `picker` names, and whether it stands in for one no longer offered. */
+const entryOf = (picker) => ({
+	name: picker.querySelector("[data-model-name]").textContent,
+	standsIn: picker.querySelector(".composer-model-missing:not([hidden])") !== null,
+});
+
+/** Has `picker` name entry `name`, and tick it; its note shows when it `standsIn` for one no longer offered. */
+function showEntry(picker, { name, standsIn }) {
+	picker.querySelector("[data-model-name]").textContent = name;
+	picker.querySelector(":scope > button").setAttribute(
+		"aria-label",
+		picker.dataset.label.replace("{entry}", () => name),
+	);
+	for (const option of picker.querySelectorAll("[data-model-option]")) {
+		option.setAttribute("aria-checked", option.dataset.modelOption === name ? "true" : "false");
+	}
+	const note = picker.querySelector(".composer-model-missing");
+	if (note) {
+		const menu = picker.querySelector('[role="menu"]');
+		note.hidden = !standsIn;
+		if (standsIn) {
+			menu.setAttribute("aria-describedby", note.id);
+		} else {
+			menu.removeAttribute("aria-describedby");
+		}
+	}
+}
+
+/** By picker, the click of its latest pick while that one is on its way, and the entry the server has until then. */
+const picks = new WeakMap();
+
 // The menu right of the "+" lists the entries of MODELS. Basecoat ticks the one picked and closes the menu; here the
 // button takes its name, then a draft's hidden field, sent only once the person picks so an untouched draft follows
 // `default`, carries it with the first message, and a conversation's pick posts at once. Picking the entry the button
@@ -85,27 +116,37 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	const name = item.dataset.modelOption;
-	const shown = picker.querySelector("[data-model-name]");
-	const missing = picker.querySelector(".composer-model-missing");
-	if (name === shown.textContent && !missing) {
+	const before = entryOf(picker);
+	if (name === before.name && !before.standsIn) {
 		return;
 	}
-	shown.textContent = name;
-	picker.querySelector(":scope > button").setAttribute(
-		"aria-label",
-		picker.dataset.label.replace("{entry}", () => name),
-	);
-	if (missing) {
-		missing.remove();
-		picker.querySelector('[role="menu"]').removeAttribute("aria-describedby");
-	}
+	showEntry(picker, { name, standsIn: false });
 	const field = composer()?.elements.model;
 	if (field) {
 		field.value = name;
 		field.disabled = false;
 	}
 	if (picker.dataset.post) {
+		picks.set(picker, { event, kept: picks.get(picker)?.kept ?? before });
 		// From the picker itself, so picks made quickly one after another reach the server in order, the last one last.
-		htmx.ajax("POST", picker.dataset.post, { source: picker, values: { model: name }, swap: "none" });
+		htmx.ajax("POST", picker.dataset.post, { source: picker, event, values: { model: name }, swap: "none" });
+	}
+});
+// The latest pick refused, or lost on the way: the button goes back to the entry the server has, which answers next.
+document.addEventListener("htmx:afterRequest", (event) => {
+	const { elt: picker, requestConfig } = event.detail;
+	const pick = picks.get(picker);
+	if (!pick) {
+		return;
+	}
+	const done = succeeded(event);
+	if (done) {
+		pick.kept = { name: requestConfig.formData.get("model"), standsIn: false };
+	}
+	if (requestConfig.triggeringEvent === pick.event) {
+		picks.delete(picker);
+		if (!done) {
+			showEntry(picker, pick.kept);
+		}
 	}
 });

@@ -37,6 +37,7 @@ import {
 	pageResponse,
 	SCREEN_CALL_BODY,
 	SCREEN_CALL_PATH,
+	sayWhy,
 	TRANSCRIBE_BODY,
 	TRANSCRIBE_PATH,
 	UPLOAD_PATH,
@@ -184,11 +185,12 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 		c.set("person", person);
 		await next();
 	});
-	const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.text("Message too large", 413) });
-	const screenLimit = bodyLimit({ maxSize: SCREEN_CALL_BODY, onError: (c) => c.text("Message too large", 413) });
+	const tooLarge = (c: Context) => sayWhy(c, t(languageOf(c), "tooLarge"), 413);
+	const limit = bodyLimit({ maxSize: MAX_BODY, onError: tooLarge });
+	const screenLimit = bodyLimit({ maxSize: SCREEN_CALL_BODY, onError: tooLarge });
 	const recordingLimit = bodyLimit({
 		maxSize: TRANSCRIBE_BODY,
-		onError: (c) => c.text(t(languageOf(c), "voiceTooLarge"), 413),
+		onError: (c) => sayWhy(c, t(languageOf(c), "voiceTooLarge"), 413),
 	});
 	app.use("*", (c, next) => {
 		if (c.req.path === UPLOAD_PATH) {
@@ -255,11 +257,11 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	// or stale request. Anything else is a failure, logged as Hono logs it.
 	app.onError((error, c) => {
 		if (error instanceof NotYours) {
-			return c.text("Not yours", 403);
+			return sayWhy(c, t(languageOf(c), "notYours"), 403);
 		}
 		// A model a picker or a new chat names that is no entry of MODELS: a stale page or a forged request.
 		if (error instanceof UnknownEntry) {
-			return c.text("Unknown model", 400);
+			return sayWhy(c, t(languageOf(c), "modelGone"), 400);
 		}
 		// A change the notes, a library, the routines or a fork refuse, with the reason to show, where a route does not
 		// say it its own way.
@@ -269,22 +271,22 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 			error instanceof RoutineError ||
 			error instanceof ForkError
 		) {
-			return c.text(refusalText(languageOf(c), error), 409);
+			return sayWhy(c, refusalText(languageOf(c), error), 409);
 		}
 		// The catalog's, said in the page's language.
 		if (error instanceof CatalogError) {
-			return c.text(problemText(languageOf(c), error.problem), 409);
+			return sayWhy(c, problemText(languageOf(c), error.problem), 409);
 		}
-		// A limit's, said in the page's language beside the button pressed (app/messages.js), which tells it from the
-		// other conflicts by the limit in Limit-Reached.
+		// A limit's, said in the page's language as any refusal is, in the amber of a limit's notice: its name is in
+		// Limit-Reached.
 		if (error instanceof LimitReached) {
 			c.header("Limit-Reached", error.limit);
-			return c.text(t(languageOf(c), refusalKey(error.limit, error.owner, error.action)), 409);
+			return sayWhy(c, t(languageOf(c), refusalKey(error.limit, error.owner, error.action)), 409);
 		}
 		console.error(error);
 		return errorPage(c, 500) ?? c.text("Internal Server Error", 500);
 	});
-	app.notFound((c) => reloadsOlder(c) ?? errorPage(c, 404) ?? c.text("404 Not Found", 404));
+	app.notFound((c) => reloadsOlder(c) ?? errorPage(c, 404) ?? sayWhy(c, t(languageOf(c), "gone"), 404));
 
 	return app;
 }

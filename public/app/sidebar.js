@@ -4,7 +4,7 @@
 import { APPLE_KEYS, motion, plainClick, recall, remember } from "./browser.js";
 import { focusComposer } from "./composer.js";
 import { closeDialog, openDialog, openMenus, openOnLongPress } from "./dialogs.js";
-import { refused, succeeded } from "./forms.js";
+import { succeeded } from "./forms.js";
 import { pageSearch } from "./notes.js";
 import {
 	closePanel,
@@ -343,38 +343,24 @@ document.getElementById("project-pick-form")?.addEventListener("submit", (event)
 	const form = event.target;
 	const project = form.elements.project.value;
 	if (project === "") {
-		form.querySelector("[data-project-error]").hidden = false;
+		const error = form.querySelector("[data-project-error]");
+		error.textContent = error.dataset.none;
+		error.hidden = false;
 		return;
 	}
-	pickingProject = `/c/${form.elements.conversation.value}/project`;
-	htmx.ajax("POST", pickingProject, { target: "#threads", swap: "innerHTML", values: { project } });
+	// From the form, which names the line that says why it was refused.
+	const path = `/c/${form.elements.conversation.value}/project`;
+	htmx.ajax("POST", path, { source: form, target: "#threads", swap: "innerHTML", values: { project } });
 });
 projectPick()?.addEventListener("change", () => {
-	const error = projectDialog.querySelector("#project-pick-form [data-project-error]");
-	error.hidden = true;
-	// It says again to pick a project, should the next submit have none.
-	error.textContent = error.dataset.firstText ?? error.textContent;
+	projectDialog.querySelector("#project-pick-form [data-project-error]").hidden = true;
 });
-// The dialog closes once its request succeeds. A refusal (409: a project gone since the page loaded, a name taken) says
-// why in the dialog; no answer, a sign-in that ended or a server error gets the toast every request gets.
-let pickingProject;
+// The dialog closes once its request succeeds. A refusal, a project gone since the page loaded or a name taken, says why
+// in the dialog (`data-refusal`).
 document.addEventListener("htmx:afterRequest", (event) => {
-	const creating = event.detail.elt?.id === "project-form";
-	const picking = pickingProject !== undefined && event.detail.pathInfo?.requestPath === pickingProject;
-	if (!creating && !picking) {
-		return;
-	}
-	pickingProject = undefined;
-	const status = event.detail.xhr?.status ?? 0;
-	const error = projectDialog?.querySelector(
-		`#${creating ? "project-form" : "project-pick-form"} [data-project-error]`,
-	);
-	if (succeeded(event)) {
+	const { elt } = event.detail;
+	if ((elt?.id === "project-form" || elt?.id === "project-pick-form") && succeeded(event)) {
 		closeDialog(projectDialog);
-	} else if (error && refused(status)) {
-		error.dataset.firstText ??= error.textContent;
-		error.textContent = event.detail.xhr?.responseText ?? "";
-		error.hidden = false;
 	}
 });
 

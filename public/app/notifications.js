@@ -6,7 +6,7 @@
 import { standalone } from "./browser.js";
 import { newRequestId } from "./composer.js";
 import { answered, fetchFailed, pageStream, serviceWorker } from "./connection.js";
-import { request, SIGN_IN_ENDED } from "./requests.js";
+import { request } from "./requests.js";
 import { view } from "./view.js";
 
 const appleMobile =
@@ -38,6 +38,8 @@ function sendSubscription(subscription) {
 	return postFields("/push/devices", { endpoint, p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "" });
 }
 
+// What fails is said in Settings, which are open, by the line that says how it went (`syncPush`); that Mamilou cannot be
+// reached, or that the sign-in ended, by the page's toast too (`fetchFailed`).
 /** What Settings says of notifications on this device. */
 async function pushState() {
 	if (!pushSupported) {
@@ -100,9 +102,10 @@ if (pushSupported) {
 }
 
 async function turnPushOn() {
+	let subscription;
 	try {
 		// Subscribing asks for permission, which iOS allows only during the tap: nothing is awaited before it.
-		const subscription = await pushRegistration.pushManager.subscribe({
+		subscription = await pushRegistration.pushManager.subscribe({
 			userVisibleOnly: true,
 			applicationServerKey: keyBytes(pushBox().dataset.push),
 		});
@@ -110,11 +113,11 @@ async function turnPushOn() {
 		await syncPush();
 	} catch (error) {
 		console.error("could not turn notifications on", error);
+		fetchFailed(error, true);
+		// The app would send nothing to a subscription it was not told of: without it, Settings says they are off.
+		await subscription?.unsubscribe().catch(() => undefined);
 		// Permission refused, or the prompt dismissed: Settings says so by itself, or offers to try again.
 		await syncPush(error?.name === "NotAllowedError" ? undefined : "failed");
-		if (error instanceof TypeError || error?.status === SIGN_IN_ENDED) {
-			fetchFailed(error);
-		}
 	}
 }
 
@@ -129,7 +132,7 @@ async function turnPushOff() {
 	} catch (error) {
 		console.error("could not turn notifications off", error);
 		await syncPush("failed");
-		fetchFailed(error);
+		fetchFailed(error, true);
 	}
 }
 
@@ -147,11 +150,7 @@ async function testPush() {
 	} catch (error) {
 		console.error("test notification failed", error);
 		await syncPush("failed");
-		// A push service's refusal is the app's answer, said in Settings; no answer at all, or a sign-in that ended, is said
-		// by the toast too.
-		if (error?.status === undefined || error.status === SIGN_IN_ENDED) {
-			fetchFailed(error);
-		}
+		fetchFailed(error, true);
 	}
 }
 

@@ -1,10 +1,12 @@
 // The libraries' sections, the Documents page's and a project's: the files picked or dropped on one join its documents.
-import { requestFailed } from "./connection.js";
+import { requestFailed, sayFailed, whyFailed } from "./connection.js";
+import { reasonOf } from "./requests.js";
 import { chipOf, draggingFiles, sendFile } from "./uploads.js";
 import { viewOf } from "./view.js";
 
-/** One of a section's labels, which names `file`. */
-const labelled = (label, file) => (label ?? "").replace("{name}", () => file.name);
+/** One of a section's labels, which names `file`, and gives `reason` where it says why. */
+const labelled = (label, file, reason = "") =>
+	(label ?? "").replace(/\{(name|reason)\}/g, (_, part) => (part === "name" ? file.name : reason));
 
 /**
  * Adds `file` to the library `input` picks files for. It is uploaded like an attachment (`POST /files`, which answers
@@ -17,35 +19,44 @@ async function addFile(input, file) {
 	const chip = chipOf(upload);
 	const value = chip?.querySelector("input[name=file]")?.value;
 	if (upload.status !== 200 || !value) {
-		requestFailed(upload.status);
+		requestFailed(upload.status, true);
 		// A file the upload refused says why, as its chip does in the composer.
 		const reason = chip?.matches("[data-refused]") && chip.querySelector(".file-chip-meta")?.textContent?.trim();
-		return reason ? `${file.name}: ${reason}` : failed;
+		return reason ? labelled(input.dataset.refused, file, reason) : `${failed} ${whyFailed(upload.status)}`;
 	}
-	// htmx.ajax settles whatever the answer: its own event says whether the library took the file, and the app's refusal
-	// (a 409) says why.
+	// htmx.ajax settles whatever the answer: the request itself says whether the library took the file, or why not. None
+	// is made for a section gone from the page during the upload, a project's that was deleted: the page is to be loaded
+	// again, as for a refusal.
 	const action = input.dataset.libraryUpload;
-	let answer;
-	const listen = (event) => {
-		if (event.detail.requestConfig?.path === action) {
-			answer = event.detail;
+	let xhr;
+	const listen = ({ detail }) => {
+		if (detail.requestConfig.path === action) {
+			xhr = detail.xhr;
 		}
 	};
-	document.addEventListener("htmx:afterRequest", listen);
+	document.addEventListener("htmx:beforeSend", listen);
 	// Into its own page, which the person may have left meanwhile.
-	const target = viewOf(input).querySelector("#notes-main");
+	const target = viewOf(input)?.querySelector("#notes-main");
 	await htmx
 		.ajax("POST", action, { source: input, target, swap: "morph:innerHTML", values: { file: value } })
 		.catch(() => undefined);
-	document.removeEventListener("htmx:afterRequest", listen);
-	if (answer?.successful) {
+	document.removeEventListener("htmx:beforeSend", listen);
+	if (xhr?.status === 200) {
 		return undefined;
 	}
-	return (answer?.xhr?.status === 409 && answer.xhr.responseText) || failed;
+	const words = reasonOf(xhr);
+	return words ? labelled(input.dataset.refused, file, words) : `${failed} ${whyFailed(xhr?.status ?? 400)}`;
 }
 
-/** Has the line of the section `input` picks files for say `text`, nothing when it is empty. */
+/**
+ * Has the line of the section `input` picks files for say `text`, nothing when it is empty. A toast says what `failed`
+ * for a section gone from its page.
+ */
 function say(input, text, failed) {
+	if (failed && viewOf(input) === null) {
+		sayFailed(text);
+		return;
+	}
 	const line = input.closest(".library")?.querySelector("[data-library-status]");
 	if (line) {
 		line.textContent = text;

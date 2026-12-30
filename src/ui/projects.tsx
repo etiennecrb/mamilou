@@ -83,20 +83,18 @@ function ProjectTile({
 /**
  * The Projects page's content, which its stream sends again as the projects and their conversations change: the
  * active projects, the one written in most recently first, then the archived ones, by name, folded; without any
- * project, what one is for. `error` says why a change was refused.
+ * project, what one is for.
  */
 export function ProjectsView({
 	notes,
 	conversations,
 	language,
 	timeZone,
-	error,
 }: {
 	notes: NotesData;
 	conversations: readonly ChatSummary[];
 	language: Language;
 	timeZone: string;
-	error?: string;
 }) {
 	const active = activeProjects(notes, conversations);
 	const archived = notes.notes
@@ -112,7 +110,6 @@ export function ProjectsView({
 	);
 	return (
 		<div class="flex flex-col gap-6">
-			<ErrorAlert error={error} />
 			{active.length + archived.length === 0 && <EmptyState icon={<FolderIcon />} text={t(language, "projectsNone")} />}
 			{active.length > 0 && tiles(active, t(language, "projects"))}
 			{archived.length > 0 && (
@@ -397,7 +394,6 @@ export function ProjectView({
 	routines,
 	language,
 	timeZone,
-	error,
 }: {
 	/** The project's note, which holds its name and summary. */
 	note: Note;
@@ -412,11 +408,9 @@ export function ProjectView({
 	routines?: Child;
 	language: Language;
 	timeZone: string;
-	error?: string;
 }) {
 	return (
 		<div class="notes project">
-			<ErrorAlert error={error} />
 			<ProjectDetails note={note} language={language} />
 			<ProjectNoteCard note={note} titles={titles} names={names} language={language} timeZone={timeZone} />
 			<div class="project-lists">

@@ -126,7 +126,7 @@ test("a lone question with one answer offers its options as buttons that send it
 	// Each option sends the card's form with its position; the words typed go in a form of their own.
 	assert.match(
 		out,
-		/<form data-ask="true" hx-post="\/c\/3\/answers" hx-swap="none"><input type="hidden" name="call" value="c1"\/><fieldset class="ask-question"><legend class="ask-title">Which room first\?<\/legend>/,
+		/<form data-ask="true" data-refusal="" hx-post="\/c\/3\/answers" hx-swap="none"><input type="hidden" name="call" value="c1"\/><fieldset class="ask-question"><legend class="ask-title">Which room first\?<\/legend>/,
 	);
 	assert.match(
 		out,
@@ -136,7 +136,7 @@ test("a lone question with one answer offers its options as buttons that send it
 	assert.doesNotMatch(out, /ask-progress/, "a lone question has no place among others");
 	assert.match(
 		out,
-		/<form class="ask-own" data-ask="true" hx-post="\/c\/3\/answers".*?name="t0" placeholder="Something else…"/,
+		/<form class="ask-own" data-ask="true" data-refusal="" hx-post="\/c\/3\/answers".*?name="t0" placeholder="Something else…"/,
 	);
 	assert.ok(!out.includes('type="radio"'));
 	// A question is not a step of the work.

@@ -27,7 +27,7 @@ export function OpenCard({ id, kind, call, post, language, children }: Open & { 
 	return (
 		<div class={kind === undefined ? "ask" : `ask ${kind}`} id={id}>
 			<YourTurn language={language} />
-			<form class="ask-form" data-ask hx-post={post} hx-swap="none">
+			<form class="ask-form" data-ask data-refusal="" hx-post={post} hx-swap="none">
 				<input type="hidden" name="call" value={call} />
 				{children}
 			</form>

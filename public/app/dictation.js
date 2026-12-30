@@ -3,8 +3,8 @@
 // leaves on its own. A recording stops by itself at 5 minutes, or as the person goes to another page: what they said
 // then waits in the composer they said it in. Its bin, or closing the app, discards it.
 import { composer, focusComposer, startedFrom, written } from "./composer.js";
-import { answered, fetchFailed, requestFailed } from "./connection.js";
-import { request, SIGN_IN_ENDED } from "./requests.js";
+import { answered, requestFailed, whyFailed } from "./connection.js";
+import { reasonIn, request, SIGN_IN_ENDED } from "./requests.js";
 import { announce } from "./transcript.js";
 import { addressOf, viewOf } from "./view.js";
 
@@ -217,7 +217,7 @@ async function finished(recording) {
 	}
 	show(form, undefined);
 	if (said.text === undefined) {
-		say(form, said.message ?? copy(form, "unreachable"), said.tone);
+		say(form, said.message, said.tone);
 	} else if (said.text === "") {
 		say(form, copy(form, "nothingHeard"), "note");
 	} else {
@@ -226,11 +226,14 @@ async function finished(recording) {
 }
 
 /**
- * What the server made of `audio`, a `recording`'s: `{ text }`, or `{ message, tone }` to show. The server's refusals
- * and the provider's failure come in its own words, as plain text; anything else, a proxy's page or no answer at all,
- * has none: Mamilou could not be reached. The message is empty once the sign-in ended, which the page says.
+ * What the server made of `audio`, a `recording`'s: `{ text }`, or `{ message, tone }` to show, in its own words for a
+ * refusal or the provider's failure, or else that it failed and why. The message is empty once the sign-in ended, which
+ * the page says.
  */
 async function transcribe(audio, { form, seconds }) {
+	let status = 0;
+	let words = "";
+	let tone = "error";
 	try {
 		const response = await request(TRANSCRIBE_PATH, {
 			method: "POST",
@@ -245,19 +248,16 @@ async function transcribe(audio, { form, seconds }) {
 		if (response.ok) {
 			return { text: (await answered(response).text()).trim() };
 		}
-		if (response.status === SIGN_IN_ENDED) {
-			requestFailed(response.status);
-			return { message: "" };
-		}
-		if ((response.headers.get("content-type") ?? "").startsWith("text/plain")) {
-			const tone = response.headers.has("Limit-Reached") ? "limit" : "error";
-			return { message: await response.text(), tone };
-		}
-		requestFailed(response.status);
+		status = response.status;
+		tone = response.headers.has("Limit-Reached") ? "limit" : tone;
+		words = await reasonIn(response);
 	} catch (error) {
-		fetchFailed(error);
+		// No answer, or one cut short.
+		console.error("the recording was not transcribed", error);
 	}
-	return { tone: "error" };
+	requestFailed(status, true);
+	const message = words || `${copy(form, "failed")} ${whyFailed(status)}`;
+	return { message: status === SIGN_IN_ENDED ? "" : message, tone };
 }
 
 /**

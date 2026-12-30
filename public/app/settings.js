@@ -2,13 +2,12 @@
 // module of their own (app/notifications.js).
 import { tellServiceWorker } from "./connection.js";
 import { openDialog } from "./dialogs.js";
-import { refused } from "./forms.js";
 
 // --- Profile picture ---------------------------------------------------------------------------------------
 // A picture picked in Settings goes up as a small square drawn from it: its middle, at most PICTURE_SIZE pixels a
 // side, as a JPEG. A phone's photo would be megabytes for a mark of a few dozen pixels, and drawing it again leaves
 // its metadata behind, where it was taken among them. What the browser cannot draw (a HEIC photo on most desktops)
-// says so under the buttons, and so does a picture the server refuses.
+// says so under the buttons, where a picture the server refuses says why too (`data-refusal`).
 const PICTURE_SIZE = 256;
 
 async function squarePicture(file) {
@@ -41,13 +40,6 @@ async function squarePicture(file) {
 	return new File([blob], "picture.jpg", { type: "image/jpeg" });
 }
 
-function pictureRefused(form, refused) {
-	const error = form.closest("#settings-picture")?.querySelector("[data-picture-error]");
-	if (error) {
-		error.hidden = !refused;
-	}
-}
-
 document.addEventListener("click", (event) => {
 	event.target.closest?.("[data-picture-pick]")?.form?.querySelector("[data-picture-input]")?.click();
 });
@@ -63,23 +55,15 @@ document.addEventListener("change", (event) => {
 			const files = new DataTransfer();
 			files.items.add(picture);
 			input.files = files.files;
-			pictureRefused(input.form, false);
 			htmx.trigger(input.form, "submit");
 		})
 		.catch((error) => {
 			console.error("picture not drawn", error);
 			input.value = "";
-			pictureRefused(input.form, true);
+			const line = document.getElementById(input.form.dataset.refusal);
+			line.textContent = line.dataset.unreadable;
+			line.hidden = false;
 		});
-});
-
-document.addEventListener("htmx:afterRequest", (event) => {
-	const form = event.detail.elt;
-	const status = event.detail.xhr?.status ?? 0;
-	// The app's refusal; no answer, a sign-in that ended or a server error gets the toast every request gets.
-	if (form.matches?.("[data-picture-form]") && refused(status)) {
-		pictureRefused(form, true);
-	}
 });
 
 // --- Sections ------------------------------------------------------------------------------------------------

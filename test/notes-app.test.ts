@@ -29,12 +29,18 @@ async function chat(agent: Agent, text: string): Promise<ConversationId> {
 }
 
 /** A change posted from the note open in the panel, on page `from`: htmx names the panel's region as its target. */
-const htmx = (path: string, from: string, body?: Record<string, string>) =>
+const htmx = (path: string, from: string, body?: Record<string, string>, target = "note-panel") =>
 	new Request(`http://localhost${path}`, {
 		method: "POST",
-		headers: { "hx-request": "true", "hx-current-url": `http://localhost${from}`, "hx-target": "note-panel" },
+		headers: { "hx-request": "true", "hx-current-url": `http://localhost${from}`, "hx-target": target },
 		body: new URLSearchParams(body ?? {}),
 	});
+
+/** Why a change was refused, as its answer says it, marked for the page to show. */
+async function whyOf(answer: Response) {
+	assert.equal(answer.headers.get("app-reason"), "1");
+	return { status: answer.status, why: await answer.text() };
+}
 
 /** A line written in a note that is then deleted for good. */
 const SECRET = "Zanzibar-4417 surprise";
@@ -530,11 +536,38 @@ test("a save the notes refuse answers with the form as it was typed, saying why"
 		);
 		assert.deepEqual(fieldsOf(about), named);
 
-		// A note moved to the trash meanwhile has no form any more: its view says why the save was refused.
+		// A note moved to the trash meanwhile has no form any more: the answer is why alone, and the one that sent it
+		// stays, with what was typed.
 		await me.notes.edit({ note: `#${id}`, state: "trashed" });
 		const trashed = await app.fetch(htmx(`/notes/${id}/details`, "/notes", { ...opened, ...typed, title: "Novels" }));
-		assert.equal(trashed.headers.get("hx-retarget"), null);
-		assert.match(await trashed.text(), /^<div class="notes"><div class="alert"[^>]*><section>Couldn&#39;t save this/);
+		assert.deepEqual(await whyOf(trashed), {
+			status: 409,
+			why: "Couldn't save this change. This note is in the trash: restore it first.",
+		});
+	} finally {
+		await agent.close();
+	}
+});
+
+test("a change refused answers with why alone, wherever it was made, never with a page's content that a live update redraws", async () => {
+	const agent = await openAgent();
+	const app = createApp(agent);
+	try {
+		const project = await agent.as(OWNER).projects.create("Cellar", "Tidy it.");
+		const refused = {
+			"/notes/999/archive": "Couldn't save this change. This note isn't there any more.",
+			"/notes/999/files/1/remove": "Nothing changed. These documents are no longer there.",
+			"/scheduled/999/pause": "That couldn't be done. This scheduled task is no longer there.",
+		};
+		const pages = ["/notes", "/projects", `/projects/${project}`, "/scheduled", "/library", "/c/1"];
+		for (const [change, why] of Object.entries(refused)) {
+			for (const page of pages) {
+				for (const target of ["notes-main", "note-panel", "threads"]) {
+					const answer = await app.fetch(htmx(change, page, {}, target));
+					assert.deepEqual(await whyOf(answer), { status: 409, why }, `${change} from ${target} of ${page}`);
+				}
+			}
+		}
 	} finally {
 		await agent.close();
 	}

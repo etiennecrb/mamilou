@@ -432,7 +432,6 @@ export function NoteView({
 	names,
 	language,
 	timeZone,
-	error,
 	now = Date.now(),
 }: {
 	note: Note;
@@ -444,12 +443,10 @@ export function NoteView({
 	names?: Names;
 	language: Language;
 	timeZone: string;
-	error?: string;
 	now?: number;
 }) {
 	return (
 		<div class="notes">
-			<ErrorAlert error={error} />
 			{note.special === undefined ? (
 				<NoteDetails note={note} data={data} language={language} />
 			) : (

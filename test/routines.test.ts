@@ -1389,14 +1389,18 @@ test("the card's decision and the page's changes go through their routes, a refu
 		await until(async () => (await runsOf(agent, id ?? 0))[0]?.state === "answered", "the run");
 		assert.equal((await app.fetch(post(`/scheduled/${id}/delete`))).status, 200);
 		assert.equal(await itemOf(agent, id ?? 0), undefined);
-		assert.match(await (await app.fetch(post("/scheduled/9999/pause"))).text(), /This scheduled task is no longer/);
-		// Deleted from another page while its form was open, a save has no form to come back to: the page says why.
-		const late = await app.fetch(post(`/scheduled/${id}`, { ...fields, days: ["sat"] }));
-		assert.equal(late.headers.get("hx-retarget"), "#notes-main");
-		assert.match(await late.text(), /This scheduled task is no longer there/);
+		// Deleted from another page while its form was open, a save has no form to come back to: the answer is why alone, as
+		// for any change to it, and the form that sent it stays.
+		for (const late of [post(`/scheduled/${id}`, { ...fields, days: ["sat"] }), post(`/scheduled/${id}/pause`)]) {
+			const answer = await app.fetch(late);
+			assert.deepEqual(
+				[answer.status, answer.headers.get("app-reason"), answer.headers.get("hx-retarget"), await answer.text()],
+				[409, "1", null, "That couldn't be done. This scheduled task is no longer there."],
+			);
+		}
 		// On the page of a project deleted meanwhile, there is no page left to answer with.
 		const homeless = await app.fetch(post(`/scheduled/${id}/pause`, {}, "/projects/9999"));
-		assert.equal(homeless.headers.get("hx-redirect"), "/");
+		assert.deepEqual([homeless.headers.get("hx-redirect"), homeless.headers.get("hx-trigger")], ["/", "page-gone"]);
 	} finally {
 		await agent.close();
 	}

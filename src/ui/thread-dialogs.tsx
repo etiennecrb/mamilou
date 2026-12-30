@@ -56,7 +56,12 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 				}
 			>
 				<section class="project-dialog-body">
-					<form id="project-pick-form" class="form grid gap-4" data-project-mode="pick">
+					<form
+						id="project-pick-form"
+						class="form grid gap-4"
+						data-project-mode="pick"
+						data-refusal="project-pick-refusal"
+					>
 						<input type="hidden" name="conversation" />
 						<div class="grid gap-2">
 							<label class="label" for="project-pick-input">
@@ -100,9 +105,14 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 							</div>
 						</div>
 						<p class="text-sm text-muted-foreground">{t(language, "familyProjectHint")}</p>
-						<p class="text-sm text-destructive" role="alert" data-project-error hidden>
-							{t(language, "pickProjectFirst")}
-						</p>
+						<p
+							id="project-pick-refusal"
+							class="text-sm text-destructive"
+							role="alert"
+							data-project-error
+							data-none={t(language, "pickProjectFirst")}
+							hidden
+						/>
 						<button
 							class="btn justify-self-start"
 							data-variant="ghost"
@@ -116,7 +126,14 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 					</form>
 					{/* The conversation whose menu opened it goes into the new project (app/sidebar.js); from the Projects page,
 					    none does. */}
-					<form id="project-form" class="form grid gap-4" hx-post="/projects" hx-swap="none" data-project-mode="create">
+					<form
+						id="project-form"
+						class="form grid gap-4"
+						hx-post="/projects"
+						hx-swap="none"
+						data-project-mode="create"
+						data-refusal="project-refusal"
+					>
 						<input type="hidden" name="conversation" />
 						<div class="grid gap-2">
 							<label class="label" for="project-title-field">
@@ -146,7 +163,7 @@ export function ThreadDialogs({ projects, language }: { projects: readonly Proje
 							/>
 							<p class="text-sm text-muted-foreground">{t(language, "projectSummaryHint")}</p>
 						</div>
-						<p class="text-sm text-destructive" role="alert" data-project-error hidden />
+						<p id="project-refusal" class="text-sm text-destructive" role="alert" data-project-error hidden />
 					</form>
 				</section>
 				<footer>

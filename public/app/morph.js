@@ -40,10 +40,10 @@ const isEditor = (node) => node.matches?.("form[data-edit]");
 const KEEPS = [keepsOpen, keepsAnswer, keepsTicked, keepsSetUp, keepsMenu, keepsMark];
 
 // A line the page writes in keeps what it says while it shows, since the server's HTML draws it hidden and empty: why a
-// limit refused a button (app/messages.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in
+// button was refused (app/connection.js), as a snapshot of the transcript, a recap landing, morphs the turn it is in
 // and the live part, where a queued message's Send now is, ten times a second while an answer streams; and how adding
 // documents goes (app/library.js), as each one added draws the page again.
-const showsWords = (node) => node.matches?.(".limit-refusal, [data-library-status]") && !node.hidden;
+const showsWords = (node) => node.matches?.(".refusal-line, [data-library-status]") && !node.hidden;
 
 // A form being filled in stays as it is, whatever is drawn around it, until its own answer takes its place: one open in
 // place of what it edits (`data-note-form`), with what holds it, and one always there (`data-live-form`) that the

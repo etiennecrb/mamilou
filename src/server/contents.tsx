@@ -1,6 +1,5 @@
 // The content of each page that is not a conversation, `#notes-main`'s, and of a note in the panel: what its route
-// draws, its stream sends again, and a change made on it answers with (`changes.tsx`). A function's `error` says why
-// the last change failed.
+// draws, its stream sends again, and a change made on it answers with (`changes.tsx`).
 
 import { raw } from "hono/html";
 import { config } from "../config.ts";
@@ -20,16 +19,14 @@ import { onAny, type Subscribe } from "./stream.ts";
 type Content = { main: string; data: NotesData };
 
 /** The Notes page's content: every note the person reads. */
-export async function notesIndex(c: Context, error?: string): Promise<Content> {
+export async function notesIndex(c: Context): Promise<Content> {
 	const data = await me(c).notes.read();
-	const main = await (
-		<NotesIndex data={data} language={languageOf(c)} timeZone={config.timeZone} error={error} />
-	).toString();
+	const main = await (<NotesIndex data={data} language={languageOf(c)} timeZone={config.timeZone} />).toString();
 	return { main, data };
 }
 
 /** The Documents page's content: the family's library, and every project's, archived ones too. */
-export async function documentsView(c: Context, error?: string): Promise<Content> {
+export async function documentsView(c: Context): Promise<Content> {
 	const my = me(c);
 	const data = await my.notes.read();
 	const family = data.notes.find((note) => note.special === "family");
@@ -50,7 +47,6 @@ export async function documentsView(c: Context, error?: string): Promise<Content
 			projects={projects}
 			language={languageOf(c)}
 			timeZone={config.timeZone}
-			error={error}
 		/>
 	).toString();
 	return { main, data };
@@ -60,7 +56,7 @@ export async function documentsView(c: Context, error?: string): Promise<Content
  * Note `id` as the panel shows it, whose versions link the conversations that made them; `undefined` when there is
  * no such note.
  */
-export async function noteView(c: Context, id: number | undefined, error?: string): Promise<string | undefined> {
+export async function noteView(c: Context, id: number | undefined): Promise<string | undefined> {
 	const my = me(c);
 	const language = languageOf(c);
 	const data = await my.notes.read();
@@ -79,7 +75,6 @@ export async function noteView(c: Context, id: number | undefined, error?: strin
 			names={(email: string) => nameOf(people, email)}
 			language={language}
 			timeZone={config.timeZone}
-			error={error}
 		/>
 	).toString();
 }
@@ -123,30 +118,20 @@ async function routineListProps(c: Context, data: NotesData): Promise<RoutineLis
 }
 
 /** The Scheduled page's content. */
-export async function routinesView(c: Context, error?: string): Promise<Content> {
+export async function routinesView(c: Context): Promise<Content> {
 	const my = me(c);
 	const data = await my.notes.read();
 	const main = await (
-		<RoutinesView items={await my.routines.list()} error={error} {...(await routineListProps(c, data))} />
+		<RoutinesView items={await my.routines.list()} {...(await routineListProps(c, data))} />
 	).toString();
 	return { main, data };
 }
 
 /** The Projects page's content. */
-export async function projectsView(
-	c: Context,
-	conversations: readonly ChatSummary[],
-	error?: string,
-): Promise<Content> {
+export async function projectsView(c: Context, conversations: readonly ChatSummary[]): Promise<Content> {
 	const data = await me(c).notes.read();
 	const main = await (
-		<ProjectsView
-			notes={data}
-			conversations={conversations}
-			language={languageOf(c)}
-			timeZone={config.timeZone}
-			error={error}
-		/>
+		<ProjectsView notes={data} conversations={conversations} language={languageOf(c)} timeZone={config.timeZone} />
 	).toString();
 	return { main, data };
 }
@@ -156,7 +141,6 @@ export async function projectView(
 	c: Context,
 	id: number | undefined,
 	conversations: readonly ChatSummary[],
-	error?: string,
 ): Promise<(Content & { title: string; note: Note }) | undefined> {
 	const my = me(c);
 	const data = await my.notes.read();
@@ -181,7 +165,6 @@ export async function projectView(
 			}
 			language={languageOf(c)}
 			timeZone={config.timeZone}
-			error={error}
 		/>
 	).toString();
 	return { title: note.title, main, data, note };

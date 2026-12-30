@@ -6,7 +6,7 @@ import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { PencilIcon } from "./icons.tsx";
 
-/** Why a change was refused, in the form it was typed in or at the top of the page it was made on. */
+/** Why a change was refused, in the form it was typed in. */
 export function ErrorAlert({ error }: { error?: string }) {
 	if (error === undefined) {
 		return null;

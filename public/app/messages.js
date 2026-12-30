@@ -1,7 +1,8 @@
-// What the transcript's messages and answers offer: an answer's sources and its menu, why a limit refused a button,
-// copying, correcting one of the reader's messages, and the menu a touch screen opens on one.
+// What the transcript's messages and answers offer: an answer's sources and its menu, copying, correcting one of the
+// reader's messages, and the menu a touch screen opens on one.
 import { mouse } from "./browser.js";
 import { newRequestId } from "./composer.js";
+import { sayFailure } from "./connection.js";
 import { openOnLongPress } from "./dialogs.js";
 import { announce, followAtEnd, reveal, scroller, stopFollowing, viewTop } from "./transcript.js";
 import { view } from "./view.js";
@@ -31,34 +32,6 @@ document.addEventListener("click", (event) => {
 			once: true,
 		});
 	}
-});
-
-// --- A limit's refusal ----------------------------------------------------------------------------------------
-// Ask again is refused while a limit would keep its message from the model again, and a queued message's Send now while
-// one keeps its writer's: a conflict that names the limit in Limit-Reached, whose words are the line to show. The line
-// the button names (`data-refusal`) shows them, and the region says them once; pressed again, the line goes until the
-// answer. The route's other conflicts are not for the page.
-// A line below what the transcript shows, under a button at its end, is brought into view.
-const refusalOf = (button) => {
-	const id = button?.dataset?.refusal;
-	return id ? document.getElementById(id) : null;
-};
-document.addEventListener("htmx:beforeRequest", (event) => {
-	const line = refusalOf(event.detail.elt);
-	if (line) {
-		line.hidden = true;
-	}
-});
-document.addEventListener("htmx:afterRequest", (event) => {
-	const line = refusalOf(event.detail.elt);
-	const xhr = event.detail.xhr;
-	if (!line || xhr?.status !== 409 || !xhr.getResponseHeader("Limit-Reached")) {
-		return;
-	}
-	line.textContent = xhr.responseText;
-	line.hidden = false;
-	line.scrollIntoView({ block: "nearest" });
-	announce(xhr.responseText);
 });
 
 // --- Copy ---------------------------------------------------------------------------------------------------
@@ -96,9 +69,14 @@ document.addEventListener("click", (event) => {
 		return;
 	}
 	const text = copiedBy(button);
-	navigator.clipboard?.writeText(text).then(
+	// A page not served over HTTPS has no clipboard.
+	const copied = navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("the page has no clipboard"));
+	copied.then(
 		() => showCopied(button),
-		(error) => console.error("copy failed", error),
+		(error) => {
+			console.error("copy failed", error);
+			sayFailure("copy");
+		},
 	);
 });
 

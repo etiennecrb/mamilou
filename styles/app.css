@@ -143,6 +143,10 @@
 		padding: calc(var(--header-height) + env(safe-area-inset-top)) env(safe-area-inset-right) 0
 			env(safe-area-inset-left);
 	}
+	/* What a page brings into view, a field that was refused say, stops below that header. */
+	#notes-scroller {
+		scroll-padding-top: calc(var(--header-height) + env(safe-area-inset-top) + 1rem);
+	}
 	/* What a press and hold opens a menu on, on a touch screen (app/dialogs.js), the sidebar's rows included
 	   (app/sidebar.js): the press selects no text and raises no system menu, which would cover ours, or on an iPhone open
 	   a link in Safari too. A link inside keeps its own. */
@@ -708,7 +712,7 @@
 		@apply fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-black p-0 text-white;
 	}
 	.image-viewer[open] {
-		@apply grid place-items-center;
+		@apply grid content-center place-items-center gap-4;
 	}
 	.image-viewer::backdrop {
 		@apply bg-black;
@@ -751,6 +755,10 @@
 	}
 	.image-viewer-file {
 		@apply flex w-80 max-w-full flex-col items-center gap-3 px-6 text-center text-base font-medium break-all;
+	}
+	/* In the place of a picture that did not come, or under the name of a file that did not. */
+	.image-viewer-failed {
+		@apply px-6 text-center text-sm text-white/85;
 	}
 
 	/* The panel beside the page: closed until the reader opens it, then its overview, the viewer, the note pane or the
@@ -964,10 +972,15 @@
 	.file-chip-name {
 		@apply min-w-0 truncate;
 	}
-	/* Its size, short, or why an upload failed, which can be long: then it is cut at half the chip, rather than
-	   leaving the name a letter wide. */
 	.file-chip-meta {
-		@apply max-w-1/2 shrink-0 truncate text-xs text-muted-foreground tabular-nums;
+		@apply shrink-0 text-xs text-muted-foreground tabular-nums;
+	}
+	/* A file that was refused, or whose upload failed: why is said whole, on lines of its own under the file's name. */
+	.file-chip[data-refused] {
+		@apply grid grid-cols-[auto_minmax(0,1fr)_auto] gap-y-0;
+	}
+	.file-chip[data-refused] > .file-chip-meta {
+		@apply col-start-2 row-start-2 pb-0.5 text-destructive;
 	}
 	.file-thumb {
 		@apply -my-0.5 size-7 shrink-0 rounded object-cover;
@@ -1558,12 +1571,12 @@
 	.answer-note {
 		@apply ms-1 whitespace-nowrap;
 	}
-	.answer-toolbar:has(> .limit-refusal:not([hidden])) .answer-note,
+	.answer-toolbar:has(> .refusal-line:not([hidden])) .answer-note,
 	body[data-reading] #entries .turn:last-child > .answer-toolbar .answer-note {
 		display: none;
 	}
 	@media (hover: hover) {
-		.turn:not(:hover) > .answer-toolbar:not(:focus-within, :has(> .limit-refusal:not([hidden]))) {
+		.turn:not(:hover) > .answer-toolbar:not(:focus-within, :has(> .refusal-line:not([hidden]))) {
 			@apply opacity-0;
 		}
 		/* Hidden until hovered, it reserves no row of its own: it floats in the space between this turn and the next
@@ -2912,18 +2925,18 @@
 	.alert[data-limit] > section {
 		@apply text-pretty text-attention-foreground;
 	}
-	/* Why a limit refused what a button asked, beside it (`RefusalLine`): a short line in the same amber. */
-	.limit-refusal {
+	/* Why what a button asked was refused, by a limit say, beside it (`RefusalLine`): a short line in the same amber. */
+	.refusal-line {
 		@apply text-xs text-pretty text-attention-foreground;
 	}
-	.failed-retry > .limit-refusal {
+	.failed-retry > .refusal-line {
 		@apply mt-2;
 	}
-	.answer-toolbar > .limit-refusal {
+	.answer-toolbar > .refusal-line {
 		@apply ms-1;
 	}
 	/* Under a queued message's Send now, on the reader's side, as wide as their bubble. */
-	#live .limit-refusal {
+	#live .refusal-line {
 		@apply max-w-[85%] text-end;
 	}
 	.composer-project {

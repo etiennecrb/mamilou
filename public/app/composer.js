@@ -4,9 +4,9 @@
 // A file or a message on its way goes on when the reader leaves its page (app/navigate.js): what comes of it is done in
 // the composer it was for, `form`, in its own view, and only what shows is done in the one shown.
 import { mouse } from "./browser.js";
-import { requestFailed } from "./connection.js";
+import { requestFailed, whyFailed } from "./connection.js";
 import { isAnswerForm, succeeded } from "./forms.js";
-import { SIGN_IN_ENDED } from "./requests.js";
+import { reasonOf, SIGN_IN_ENDED } from "./requests.js";
 import { enter, followFrom, questions } from "./transcript.js";
 import { chipOf, draggingFiles, sendFile } from "./uploads.js";
 import { addressOf, view, viewOf } from "./view.js";
@@ -132,10 +132,10 @@ function changed(form) {
 
 function uploadFailed(chip) {
 	delete chip.dataset.uploading;
+	chip.dataset.refused = "";
 	const status = chip.querySelector("[data-status]");
 	if (status) {
 		status.textContent = status.dataset.failedLabel ?? "";
-		status.classList.add("text-destructive");
 	}
 }
 
@@ -436,13 +436,19 @@ document.addEventListener("htmx:beforeSend", ({ detail: { elt } }) => {
 });
 
 document.addEventListener("htmx:afterRequest", (event) => {
-	const form = event.detail.elt;
+	const { elt: form, xhr } = event.detail;
 	if (!isComposer(form) && !isAnswerForm(form)) {
 		return;
 	}
 	const successful = succeeded(event);
-	// Once the sign-in ended, the page says so (app/connection.js): the connection is not to blame.
-	viewOf(form).dataset.sendError = successful || event.detail.xhr?.status === SIGN_IN_ENDED ? "false" : "true";
+	const status = xhr?.status ?? 0;
+	const page = viewOf(form);
+	// The line under the composer says that it could not be sent, and why: once the sign-in ended, the page says that
+	// itself (app/connection.js).
+	page.dataset.sendError = successful || status === SIGN_IN_ENDED ? "false" : "true";
+	if (!successful) {
+		page.querySelector("[data-send-reason]").textContent = whyFailed(status, reasonOf(xhr));
+	}
 	if (isComposer(form)) {
 		messageAnswered(form, successful);
 	}

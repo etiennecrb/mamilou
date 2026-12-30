@@ -152,16 +152,15 @@ test("the Apps page lists its viewer's apps and the family's; they share their o
 	const agent = await openApps();
 	const app = createApp(agent);
 	const get = async (path: string) => (await app.fetch(new Request(`http://localhost${path}`))).text();
-	const post = async (path: string, body: Record<string, string>) =>
-		(
-			await app.fetch(
-				new Request(`http://localhost${path}`, {
-					method: "POST",
-					headers: { "hx-request": "true" },
-					body: new URLSearchParams(body),
-				}),
-			)
-		).text();
+	const answerTo = (path: string, body: Record<string, string>) =>
+		app.fetch(
+			new Request(`http://localhost${path}`, {
+				method: "POST",
+				headers: { "hx-request": "true" },
+				body: new URLSearchParams(body),
+			}),
+		);
+	const post = async (path: string, body: Record<string, string>) => (await answerTo(path, body)).text();
 	try {
 		const page = await get("/apps");
 		assert.match(page, /<a href="\/apps" aria-current="page">/, "its row in the sidebar");
@@ -214,20 +213,23 @@ test("the Apps page lists its viewer's apps and the family's; they share their o
 		);
 		const unshared = await post("/apps/unshare", { app: diary });
 		assert.match(unshared, new RegExp(`id="app-${diary.replace("/", "--")}">.*?Only you</span>`, "s"));
-		assert.match(
-			await post("/apps/share", { app: "family/shopping" }),
-			/Only your own apps can be shared with the family here\./,
-		);
-
-		const refused = await post("/apps/delete", { app: "marie/recipes", confirm: "recipes" });
-		assert.match(
-			refused,
-			/Only your own apps and the family’s can be deleted here: hide one someone else made instead\./,
-		);
-		assert.match(
-			await post("/apps/delete", { app: "family/shopping", confirm: "nope" }),
-			/That isn(&#39;|')t the app(&#39;|')s name, shopping: nothing was deleted\./,
-		);
+		// Refused, the answer is why alone: the page says it in a toast, or in the dialog that asks for the app's name.
+		for (const [path, body, why] of [
+			["/apps/share", { app: "family/shopping" }, "Only your own apps can be shared with the family here."],
+			[
+				"/apps/delete",
+				{ app: "marie/recipes", confirm: "recipes" },
+				"Only your own apps and the family’s can be deleted here: hide one someone else made instead.",
+			],
+			[
+				"/apps/delete",
+				{ app: "family/shopping", confirm: "nope" },
+				"That isn't the app's name, shopping: nothing was deleted.",
+			],
+		] as const) {
+			const refused = await answerTo(path, body);
+			assert.deepEqual([refused.status, refused.headers.get("app-reason"), await refused.text()], [409, "1", why]);
+		}
 		const deleted = await post("/apps/delete", { app: "family/shopping", confirm: "shopping" });
 		assert.doesNotMatch(deleted, /href="\/apps\/family\/shopping"/);
 		assert.deepEqual(fauxApps.calls.findLast((call) => call.tool === "delete_app")?.args, {

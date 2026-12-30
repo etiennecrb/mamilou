@@ -319,11 +319,8 @@ test("a cloud voice marks the page, which shows Read aloud with no voice on the 
 		);
 	const cloud = await page(true);
 	assert.match(cloud, /<div id="view" class="view"[^>]* data-cloud-voice="">/);
-	// Its Stop reading says why the voice stopped when nothing can take over, in the page's words.
-	assert.match(
-		cloud,
-		/<button id="stop-reading"[^>]*data-failed-label="The voice didn&#39;t load\. Try again in a moment\."><svg/,
-	);
+	// Its Stop reading says that the voice stopped when nothing can take over, and the page then says why.
+	assert.match(cloud, /<button id="stop-reading"[^>]*data-failed-label="Couldn&#39;t read this aloud"><svg/);
 	// The button is the same either way: the stylesheet shows it from the mark.
 	const button = (out: string) => /<button class="btn"[^>]* id="answer-\d+-read".*?<\/button>/s.exec(out)?.[0];
 	assert.ok(button(cloud));

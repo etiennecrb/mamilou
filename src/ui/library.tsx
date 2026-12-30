@@ -362,9 +362,11 @@ export function LibrarySection({
 					type="file"
 					multiple
 					hidden
+					data-refusal=""
 					data-library-upload={`/notes/${note}/files`}
 					data-uploading={t(language, "libraryUploading", { name: "{name}" })}
 					data-failed={t(language, "libraryUploadFailed", { name: "{name}" })}
+					data-refused={t(language, "libraryUploadRefused", { name: "{name}", reason: "{reason}" })}
 				/>
 			</header>
 			<p class="text-sm text-muted-foreground">{t(language, project ? "projectLibraryHint" : "libraryHint")}</p>

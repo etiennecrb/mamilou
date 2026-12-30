@@ -55,7 +55,7 @@ function QuickQuestion({ id, call, question, post, language }: Open & { question
 	return (
 		<div class="ask" id={id}>
 			<YourTurn language={language} />
-			<form data-ask hx-post={post} hx-swap="none">
+			<form data-ask data-refusal="" hx-post={post} hx-swap="none">
 				<input type="hidden" name="call" value={call} />
 				<fieldset class="ask-question">
 					<legend class="ask-title">{question.question}</legend>
@@ -75,7 +75,7 @@ function QuickQuestion({ id, call, question, post, language }: Open & { question
 					</div>
 				</fieldset>
 			</form>
-			<form class="ask-own" data-ask hx-post={post} hx-swap="none">
+			<form class="ask-own" data-ask data-refusal="" hx-post={post} hx-swap="none">
 				<input type="hidden" name="call" value={call} />
 				<OwnAnswer index={0} language={language} />
 				<button

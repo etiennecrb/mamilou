@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createBrotliDecompress, gunzipSync } from "node:zlib";
 import type { Agent } from "../src/agent/agent.ts";
 import { NotYours } from "../src/extensions/conversations/conversations.ts";
-import type { StoredFile } from "../src/extensions/conversations/files.ts";
+import { BadFile, type StoredFile } from "../src/extensions/conversations/files.ts";
 import { ForkError } from "../src/extensions/conversations/fork-model.ts";
 import { UnknownEntry } from "../src/extensions/conversations/model-choice.ts";
 import { LimitReached } from "../src/extensions/conversations/withholding.ts";
@@ -70,6 +70,43 @@ test("a body larger than any valid message is refused before it is read", async 
 	const response = await createApp(agent).fetch(post("x".repeat(300_000)));
 	assert.equal(response.status, 413);
 	assert.deepEqual(started, []);
+});
+
+test("a message with too much in it, or a file no longer kept, is refused with a sentence for its writer", async () => {
+	const { agent, started } = fakeAgent();
+	const app = createApp(agent);
+	const send = async (fields: [string, string][], language: string, to = app) => {
+		const answer = await to.fetch(
+			new Request("http://localhost/new/messages", {
+				method: "POST",
+				headers: { "hx-request": "true", Cookie: `lang=${language}` },
+				body: new URLSearchParams([["requestId", "too-much-test"], ...fields]),
+			}),
+		);
+		return [answer.status, answer.headers.get("app-reason"), await answer.text()];
+	};
+	const text = "x".repeat(20_001);
+	assert.deepEqual(await send([["text", text]], "en"), [
+		413,
+		"1",
+		"A message is 20,000 characters at most, and this one has 20,001.",
+	]);
+	const [, , french] = await send([["text", text]], "fr");
+	assert.match(String(french), /20.000 caractères au plus.*20.001/);
+	const files = Array.from({ length: 21 }, (): [string, string] => ["file", "{}"]);
+	assert.deepEqual((await send(files, "en")).slice(0, 2), [413, "1"]);
+	assert.deepEqual(started, []);
+
+	const lost = createApp(
+		fake({
+			start: async () => {
+				throw new BadFile("no stored file");
+			},
+		}),
+	);
+	const [status, marked, words] = await send([["text", "hello"]], "en", lost);
+	assert.deepEqual([status, marked], [409, "1"]);
+	assert.doesNotMatch(String(words), /stored file/);
 });
 
 test("the longest valid message fits under the limit, even with characters that encode to 9 bytes", async () => {
@@ -197,7 +234,7 @@ test("the language switch only returns to the app's own pages", async () => {
 	assert.equal(await next("//example.com"), "/");
 });
 
-test("Send now steers a queued message by its id, and one no longer queued, or kept by a limit, is a conflict", async () => {
+test("Send now steers a queued message by its id, has nothing to say of one no longer queued, and says a limit that keeps it", async () => {
 	const steered: number[] = [];
 	const agent = fake({
 		get: async (id: number) => ({ id }),
@@ -221,9 +258,7 @@ test("Send now steers a queued message by its id, and one no longer queued, or k
 			}),
 		);
 	assert.equal((await steer("/c/1/queue/3/steer")).status, 204);
-	const gone = await steer("/c/1/queue/4/steer");
-	assert.equal(gone.status, 409);
-	assert.equal(gone.headers.get("limit-reached"), null, "not a limit's: the page says nothing");
+	assert.equal((await steer("/c/1/queue/4/steer")).status, 204, "it was sent, or taken back: the page shows which");
 	assert.equal((await steer("/c/1/queue/x/steer")).status, 404);
 	assert.equal((await steer("/c/1/queue/0/steer")).status, 404);
 	const capped = await steer("/c/1/queue/5/steer", "fr");
@@ -1060,7 +1095,8 @@ test("turning a device off and testing it answer by what became of it", async ()
 	assert.equal((await app.fetch(pushPost("/push/devices/remove", endpoint))).status, 204);
 	assert.deepEqual(calls.at(-1), ["remove", endpoint.endpoint]);
 	assert.equal((await app.fetch(pushPost("/push/test", endpoint))).status, 204);
-	assert.equal((await createApp(pushAgent("failed").agent).fetch(pushPost("/push/test", endpoint))).status, 502);
+	const failed = await createApp(pushAgent("failed").agent).fetch(pushPost("/push/test", endpoint));
+	assert.equal(failed.status, 424, "the push service's failure, never a gateway's status, which says the app is down");
 	assert.equal((await createApp(pushAgent("gone").agent).fetch(pushPost("/push/test", endpoint))).status, 404);
 	assert.equal((await createApp(pushAgent(undefined).agent).fetch(pushPost("/push/test", endpoint))).status, 404);
 });
@@ -1096,7 +1132,7 @@ test("a page that stays is sent the next one as a browser that loads it is, but 
 	);
 });
 
-test("a missing page a person opens shows the app's error page, while htmx and other requests keep the plain status", async () => {
+test("a missing page a person opens shows the app's error page, and a request of a page's gets a sentence to show", async () => {
 	const app = createApp(fakeAgent().agent);
 	const page = await app.fetch(
 		new Request("http://localhost/nowhere", { headers: { Accept: "text/html", Cookie: "lang=fr" } }),
@@ -1110,6 +1146,11 @@ test("a missing page a person opens shows the app's error page, while htmx and o
 		new Request("http://localhost/nowhere", { headers: { Accept: "text/html", "HX-Request": "true" } }),
 	);
 	assert.equal(htmx.status, 404);
-	assert.equal(await htmx.text(), "404 Not Found");
-	assert.equal(await (await app.fetch(new Request("http://localhost/nowhere"))).text(), "404 Not Found");
+	assert.deepEqual(
+		[htmx.headers.get("app-reason"), await htmx.text()],
+		["1", "This is no longer there. Reload the page."],
+	);
+	const other = await app.fetch(new Request("http://localhost/nowhere", { headers: { Cookie: "lang=fr" } }));
+	assert.equal(other.status, 404);
+	assert.equal(await other.text(), "Ce n’est plus là. Recharge la page.");
 });

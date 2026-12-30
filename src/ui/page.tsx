@@ -291,7 +291,7 @@ function NotesMain({
 	// Nothing scrolls it sideways: a pencil at the end of a line keeps its tooltip, invisible until hovered, laid out
 	// past the screen's edge on a phone. Tables and code scroll inside themselves.
 	return (
-		<main id="notes-scroller" class="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+		<main id="notes-scroller" class="flex-1 overflow-x-hidden overflow-y-auto overscroll-contain" data-refusal="">
 			{heading}
 			{search}
 			<LivePart

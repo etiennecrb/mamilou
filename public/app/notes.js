@@ -47,7 +47,8 @@ function refreshNotes() {
 		staleNotes.delete(id);
 		const url = region ? refreshOf(region) : undefined;
 		if (url !== undefined) {
-			// From what holds the region, so that it waits for no change on its way, and only the last one waits.
+			// From what holds the region, so that it waits for no change on its way, and only the last one waits. Refused, it
+			// says nothing (`data-refusal` there): the page's stream says when what it shows is gone.
 			htmx.ajax("GET", url, { source: region.parentElement, target: region, swap: "morph:innerHTML" });
 		}
 	}

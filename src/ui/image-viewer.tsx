@@ -87,6 +87,9 @@ export function ImageViewer({ language }: { language: Language }) {
 				</span>
 				<span data-viewer-file-name />
 			</div>
+			<p class="image-viewer-failed" role="status" data-viewer-failed hidden>
+				{t(language, "previewFailed")}
+			</p>
 		</dialog>
 	);
 }

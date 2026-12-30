@@ -162,6 +162,25 @@ test("a review confirmed while it waits for the owner's sign-in says to sign in 
 	await catalog.cancel(id);
 });
 
+test("a change to a connector, or a review, that is gone is refused with why alone, in the owner's language", async () => {
+	for (const [path, body] of [
+		["/connectors/none", words("New name", DEV_MCP_ADDRESS)],
+		["/connectors/none/key", { header: "x-api-key", key: "family-key" }],
+		["/connectors/none/read", {}],
+		["/connectors/reviews/none", { sentence: "yours" }],
+		["/connectors/reviews/none/sign-in", {}],
+	] as const) {
+		for (const language of ["en", "fr"] as const) {
+			const answer = await post(OWNER, path, body, language);
+			assert.deepEqual(
+				[answer.status, answer.headers.get("app-reason"), await answer.text()],
+				[409, "1", t(language, "catalogGone")],
+				path,
+			);
+		}
+	}
+});
+
 test("each person's with no way to connect, or a key the server refused, comes back said, with what was typed but no key", async () => {
 	const none = await post(OWNER, "/connectors", { ...words("No way", DEV_KEY_ADDRESS), whose: "person" }, "fr");
 	assert.equal(none.status, 200);
