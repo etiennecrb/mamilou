@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { raw } from "hono/html";
 import { config } from "../../config.ts";
-import { ruleOf, WEEKDAYS } from "../../extensions/routines/routine-rules.ts";
+import { type RuleFields, ruleOf, WEEKDAYS } from "../../extensions/routines/routine-rules.ts";
 import { PROMPT_MAX, type RoutineFields, TITLE_MAX } from "../../extensions/routines/routines.ts";
 import { t } from "../../i18n.ts";
 import { RoutinesPage } from "../../ui/page.tsx";
@@ -59,8 +59,8 @@ export function routineRoutes(app: Hono<Env>): void {
 	app.post("/scheduled/:id{[0-9]+}/unarchive", (c) => change(c, (routines, id) => routines.archive(id, false)));
 	app.post("/scheduled/:id{[0-9]+}/delete", (c) => change(c, (routines, id) => routines.remove(id)));
 
-	/** What a refused save had typed: all of it, but its times when those were what was refused. */
-	type Typed = Omit<RoutineFields, "rule"> & { rule?: RoutineFields["rule"] };
+	/** What a save had typed, when it runs as its fields read. */
+	type Typed = Omit<RoutineFields, "rule"> & { times: RuleFields };
 
 	/**
 	 * Routine `id`'s edit form, as the page it is on shows it, saying why the last save was refused when it was;
@@ -79,13 +79,13 @@ export function routineRoutes(app: Hono<Env>): void {
 						...item.routine,
 						title: typed.title,
 						prompt: typed.prompt,
-						rule: typed.rule ?? item.routine.rule,
 						...(typed.family ? { owner: undefined } : { owner: my.person }),
 						...(typed.project === undefined ? { project: undefined } : { project: typed.project }),
 					};
 		const form = (
 			<RoutineForm
 				routine={routine}
+				times={typed?.times}
 				projects={projectOptions(await my.notes.read())}
 				models={await my.model.draft()}
 				entry={typed?.entry}
@@ -126,16 +126,14 @@ export function routineRoutes(app: Hono<Env>): void {
 		const days = [form.days ?? []].flat().filter((day): day is string => typeof day === "string");
 		const project = wholeNumber(text("project", 16));
 		const entry = typeof form.entry === "string" && form.entry !== "" ? form.entry : undefined;
-		// What was typed, kept for the form to show again should the save be refused, its times as well once they read.
+		// What was typed, kept for the form to show again should the save be refused.
 		const typed: Typed = {
 			title: text("title", TITLE_MAX * 2),
 			prompt: text("prompt", PROMPT_MAX * 2),
 			family: text("family", 2) === "1",
 			...(project === undefined ? {} : { project }),
 			...(entry === undefined ? {} : { entry }),
-		};
-		try {
-			typed.rule = ruleOf({
+			times: {
 				repeat: text("repeat", 16),
 				time: text("time", 16),
 				date: text("date", 16),
@@ -143,8 +141,11 @@ export function routineRoutes(app: Hono<Env>): void {
 				day: text("day", 8),
 				from: text("from", 16),
 				until: text("until", 16),
-			});
-			await me(c).routines.edit(id, { ...typed, rule: typed.rule }, languageOf(c));
+			},
+		};
+		try {
+			const { times, ...fields } = typed;
+			await me(c).routines.edit(id, { ...fields, rule: ruleOf(times) }, languageOf(c));
 		} catch (refusal) {
 			const error = refusalOf(c, refusal);
 			const again = await routineForm(c, id, error, typed);
