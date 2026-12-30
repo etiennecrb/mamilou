@@ -1,7 +1,7 @@
 // A routine being edited, in place of its row on the Scheduled page or a project's.
 
 import type { ModelPicker } from "../extensions/conversations/model-choice.ts";
-import { REPEATS, type Rule, WEEKDAYS } from "../extensions/routines/routine-rules.ts";
+import { REPEATS, type Rule, type RuleFields, ruleFields, WEEKDAYS } from "../extensions/routines/routine-rules.ts";
 import { PROMPT_MAX, type Routine, TITLE_MAX } from "../extensions/routines/routines.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
@@ -63,6 +63,7 @@ const REPEAT_LABELS: Record<Rule["repeat"], MessageKey> = {
  */
 export function RoutineForm({
 	routine,
+	times = ruleFields(routine.rule),
 	projects,
 	models,
 	entry,
@@ -72,6 +73,8 @@ export function RoutineForm({
 	timeZone,
 }: {
 	routine: Routine;
+	/** When it runs, as a refused save had typed it; else as its rule says. */
+	times?: RuleFields;
 	projects: readonly ProjectOption[];
 	/** The entries of MODELS, offered when there are several. */
 	models?: ModelPicker;
@@ -82,7 +85,6 @@ export function RoutineForm({
 	language: Language;
 	timeZone: string;
 }) {
-	const { rule } = routine;
 	const field = (name: string) => `routine-${routine.id}-${name}`;
 	const offered = projects.filter((project) => !project.archived || project.id === routine.project);
 	return (
@@ -115,7 +117,7 @@ export function RoutineForm({
 					<legend class="choice-chips-label">{t(language, "routineRepeats")}</legend>
 					{REPEATS.map((repeat) => (
 						<label>
-							<input type="radio" name="repeat" value={repeat} checked={rule.repeat === repeat} />
+							<input type="radio" name="repeat" value={repeat} checked={times.repeat === repeat} />
 							{t(language, REPEAT_LABELS[repeat])}
 						</label>
 					))}
@@ -126,19 +128,14 @@ export function RoutineForm({
 						type="date"
 						id={field("date")}
 						name="date"
-						value={rule.repeat === "once" ? rule.date : localDay(Date.now(), timeZone)}
+						value={times.date || localDay(Date.now(), timeZone)}
 					/>
 				</Field>
 				<fieldset class="routine-weekly choice-chips">
 					<legend class="choice-chips-label">{t(language, "routineDays")}</legend>
 					{WEEKDAYS.map((day, index) => (
 						<label>
-							<input
-								type="checkbox"
-								name="days"
-								value={day}
-								checked={rule.repeat === "weekly" && rule.days.includes(index + 1)}
-							/>
+							<input type="checkbox" name="days" value={day} checked={times.days?.includes(day)} />
 							{weekdayName(index + 1, language, "short")}
 						</label>
 					))}
@@ -146,11 +143,11 @@ export function RoutineForm({
 				<Field id={field("day")} label={t(language, "routineDayOfMonth")} class="routine-monthly">
 					<select class="select w-auto" id={field("day")} name="day">
 						{Array.from({ length: 28 }, (_, index) => index + 1).map((day) => (
-							<option value={String(day)} selected={rule.repeat === "monthly" && rule.day === day}>
+							<option value={String(day)} selected={String(times.day) === String(day)}>
 								{String(day)}
 							</option>
 						))}
-						<option value="last" selected={rule.repeat === "monthly" && rule.day === "last"}>
+						<option value="last" selected={times.day === "last"}>
 							{t(language, "routineLastDay")}
 						</option>
 					</select>
@@ -158,28 +155,16 @@ export function RoutineForm({
 				<div class="form-field routine-span">
 					<div class="routine-span-days">
 						<Field id={field("from")} label={t(language, "routineFrom")}>
-							<input
-								class="input w-auto"
-								type="date"
-								id={field("from")}
-								name="from"
-								value={rule.repeat === "once" ? undefined : rule.from}
-							/>
+							<input class="input w-auto" type="date" id={field("from")} name="from" value={times.from} />
 						</Field>
 						<Field id={field("until")} label={t(language, "routineUntil")}>
-							<input
-								class="input w-auto"
-								type="date"
-								id={field("until")}
-								name="until"
-								value={rule.repeat === "once" ? undefined : rule.until}
-							/>
+							<input class="input w-auto" type="date" id={field("until")} name="until" value={times.until} />
 						</Field>
 					</div>
 					<p class="text-sm text-muted-foreground">{t(language, "routineSpanHint")}</p>
 				</div>
 				<Field id={field("time")} label={t(language, "routineAt")}>
-					<input class="input w-auto" type="time" id={field("time")} name="time" value={rule.time} required />
+					<input class="input w-auto" type="time" id={field("time")} name="time" value={times.time} required />
 				</Field>
 				<Field id={field("project")} label={t(language, "routineProject")}>
 					<select class="select w-auto" id={field("project")} name="project">

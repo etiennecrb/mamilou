@@ -1365,8 +1365,11 @@ test("the card's decision and the page's changes go through their routes, a refu
 		assert.equal(refused.headers.get("hx-retarget"), null);
 		const refusedForm = await refused.text();
 		assert.match(refusedForm, /That couldn&#39;t be done\. Pick at least one day of the week\./);
-		// Refused for its times, the form comes back with what was typed in the rest.
+		// It comes back as it was typed, the times it was refused for included.
 		assert.match(refusedForm, /value="Routes"/);
+		assert.match(refusedForm, /name="repeat" value="weekly" checked=""/);
+		assert.doesNotMatch(refusedForm, /name="days" value="[a-z]+" checked/);
+		assert.match(refusedForm, /name="time" value="08:00"/);
 		const saved = await app.fetch(post(`/scheduled/${id}`, { ...fields, days: ["sat", "sun"] }));
 		assert.equal(saved.headers.get("hx-retarget"), "#notes-main");
 		assert.match(await saved.text(), /Every Saturday and Sunday at 08:00 · next Sat 16 Jan, 08:00/);
