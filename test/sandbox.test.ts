@@ -453,6 +453,30 @@ for (const backend of backends) {
 		}
 	});
 
+	test(`${backend.name}: what the setup made, gone while the app runs, fails that operation, and the next one sets up again`, async () => {
+		const unused = new Set([id(7)]);
+		const opened = await backend.open({
+			isUnused: async (conversation) => unused.has(conversation),
+			onEmptied: async (conversation) => {
+				unused.delete(conversation);
+			},
+		});
+		try {
+			await operate(opened.sandbox.env(target(1)));
+			opened.fail("empty", 66);
+			assert.match(
+				await operate(opened.sandbox.env(target(7))),
+				new RegExp(`${backend.where} no longer has what the setup made: the next operation sets the sandbox up again`),
+			);
+			assert.deepEqual([opened.setups().length, opened.daemons(), unused.size], [1, [1], 1]);
+			opened.fail("empty", 0);
+			await operate(opened.sandbox.env(target(7)));
+			assert.deepEqual([opened.setups().length, opened.daemons(), unused.size], [2, [1, 7], 0]);
+		} finally {
+			await opened.close();
+		}
+	});
+
 	test(`${backend.name}: at startup the removal runs without a daemon, and a sandbox out of reach keeps the list for the next try`, async () => {
 		const dropped: (readonly ConversationId[])[] = [];
 		const opened = await backend.open({ forget: [id(4)], onForgotten: (removed) => dropped.push(removed) });
@@ -694,6 +718,7 @@ test("emptying a new conversation's folder in a Sprite removes all its ID left t
 	/** What is left of conversation 7, its lock aside. */
 	const left = async () => (await readdir(dir, { recursive: true })).filter((path) => /^disk|^(?!app).*7/.test(path));
 	try {
+		assert.equal(run("owner-1", "7").status, 66, "without an owner, what the setup made is gone");
 		await put("app/owner", "work/70/note.txt");
 		await writeFile(join(dir, "app/owner"), "owner-1");
 		await mkdir(join(dir, "app/emptying"));
@@ -1219,6 +1244,7 @@ test("the root scripts on Docker do what they say, run here as this user in a sc
 	try {
 		await idMaps(dir);
 		const run = (script: string, args: string[], input?: Buffer) => runInScratch(dir, script, args, input);
+		assert.equal(run(DOCKER_FOLDER_SCRIPT, ["owner-1", "7"]).status, 66, "without an owner, the volume lost its files");
 		const setup = run(DOCKER_SETUP_SCRIPT, ["owner-1"]);
 		assert.equal(setup.status, 0, setup.stderr);
 		assert.equal(setup.stdout, "daemon \nskills \n");
