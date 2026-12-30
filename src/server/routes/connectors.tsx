@@ -25,8 +25,8 @@ function isMode(value: string): value is Mode {
 /**
  * The owner's connectors page (`ui/connectors.tsx`) and a server's review (`ui/connector-review.tsx`). Only the owner
  * reaches them: for anyone else they are not found. A change answers with the page's content, which htmx morphs into
- * `#notes-main`, and the page's stream sends it again as the catalog changes; a refusal answers with the content and
- * why. A switch or a select answers nothing, and a refusal of theirs is `onError`'s 409.
+ * `#notes-main`, and the page's stream sends it again as the catalog changes. A switch or a select answers nothing. A
+ * refusal is `onError`'s 409, but of the form that adds one or of a review, which come back saying why.
  */
 export function connectorRoutes(app: Hono<Env>): void {
 	gate(app, "/connectors/*", (c) => me(c).catalog !== undefined);
@@ -40,39 +40,25 @@ export function connectorRoutes(app: Hono<Env>): void {
 		return catalog;
 	}
 
-	/** The page's content, saying why a change was refused, or the add form again with what was typed. */
-	async function connectorsMain(c: Context, error?: string, add?: { values: AddValues; error: string }) {
+	/** The page's content, with the add form again as it was typed (`add`) and why it was refused. */
+	async function connectorsMain(c: Context, add?: { values: AddValues; error: string }) {
 		const page = await owned(c).page();
 		const labels = c.get("agent").toolLabels;
-		return (<ConnectorsView page={page} labels={labels} language={languageOf(c)} error={error} add={add} />).toString();
+		return (<ConnectorsView page={page} labels={labels} language={languageOf(c)} add={add} />).toString();
 	}
 
-	/** Review `review`'s content. */
+	/** Review `review`'s content, saying why it could not be confirmed. */
 	async function reviewMain(c: Context, review: ReviewShown, error?: string) {
 		return (<ReviewView review={review} language={languageOf(c)} error={error} />).toString();
 	}
 
-	/** What the page says of a refusal. */
-	const reason = (c: Context, error: CatalogError) => problemText(languageOf(c), error.problem);
-
 	/**
-	 * Run `run` as the owner: a refusal answers with the page's content and why, a review it opens (`run`'s answer) is
-	 * where the browser goes, and anything else answers with the page's content.
+	 * Run `run` as the owner: a review it opens (`run`'s answer) is where the browser goes, and anything else answers with
+	 * the page's content.
 	 */
 	async function change(c: Context, run: (catalog: Owned) => Promise<unknown>) {
-		let opened: unknown;
-		try {
-			opened = await run(owned(c));
-		} catch (error) {
-			if (error instanceof CatalogError) {
-				return c.html(await connectorsMain(c, reason(c, error)));
-			}
-			throw error;
-		}
-		if (typeof opened === "string") {
-			return goTo(c, `/connectors/reviews/${opened}`);
-		}
-		return c.html(await connectorsMain(c));
+		const opened = await run(owned(c));
+		return typeof opened === "string" ? goTo(c, `/connectors/reviews/${opened}`) : c.html(await connectorsMain(c));
 	}
 
 	/** Run `run` as the owner and answer nothing: a switch or a select already shows what it says. */
@@ -125,7 +111,7 @@ export function connectorRoutes(app: Hono<Env>): void {
 			prefix: field(form, "prefix"),
 			clientId: field(form, "clientId"),
 		};
-		const refused = async (error: string) => c.html(await connectorsMain(c, undefined, { values: shown, error }));
+		const refused = async (error: string) => c.html(await connectorsMain(c, { values: shown, error }));
 		// Each person's with no way to connect it would be the family's, in every conversation: never by default.
 		if (person && !signIn && !personalKey) {
 			return refused(t(languageOf(c), "catalogNoWay"));
@@ -151,7 +137,7 @@ export function connectorRoutes(app: Hono<Env>): void {
 			return goTo(c, next);
 		} catch (error) {
 			if (error instanceof CatalogError) {
-				return refused(reason(c, error));
+				return refused(problemText(languageOf(c), error.problem));
 			}
 			throw error;
 		}
@@ -188,19 +174,16 @@ export function connectorRoutes(app: Hono<Env>): void {
 			}
 		}
 		const sentence = field(form, "sentence") === "yours" ? "yours" : "tidied";
+		const id = c.req.param("id");
 		const catalog = owned(c);
 		try {
-			await catalog.confirm(me(c).person, c.req.param("id"), { modes, sentence });
+			await catalog.confirm(me(c).person, id, { modes, sentence });
 		} catch (error) {
-			if (error instanceof CatalogError) {
-				const review = await catalog.review(c.req.param("id"));
-				return c.html(
-					review === undefined
-						? await connectorsMain(c, reason(c, error))
-						: await reviewMain(c, review, reason(c, error)),
-				);
+			const review = await catalog.review(id);
+			if (!(error instanceof CatalogError) || review === undefined) {
+				throw error;
 			}
-			throw error;
+			return c.html(await reviewMain(c, review, problemText(languageOf(c), error.problem)));
 		}
 		return goTo(c, "/connectors");
 	});

@@ -142,7 +142,10 @@ test("the sidebar's foot says who is signed in and is one button that opens Sett
 	assert.match(settings, /<input type="file" name="picture" accept="image\/\*" hidden="" data-picture-input="true"\/>/);
 	assert.match(settings, /data-picture-pick="true">Add a picture<\/button>/);
 	assert.doesNotMatch(settings, /\/settings\/picture\/remove/);
-	assert.match(settings, /role="alert" hidden="" data-picture-error="true">This picture can(&#39;|')t be read/);
+	assert.match(
+		settings,
+		/<p id="settings-picture-refusal"[^>]* role="alert" data-unreadable="This picture can(&#39;|')t be read[^"]*" hidden=""><\/p>/,
+	);
 	// Her name is a field of its own row, labelled, outside the picture's, which a change replaces.
 	assert.match(
 		settings,
@@ -183,7 +186,7 @@ test("the sidebar's foot says who is signed in and is one button that opens Sett
 	assert.match(withPicture, /data-picture-pick="true">Change picture<\/button>/);
 	assert.match(
 		withPicture,
-		/hx-post="\/settings\/picture\/remove" hx-target="#settings-picture" hx-swap="outerHTML">Remove<\/button>/,
+		/hx-post="\/settings\/picture\/remove" hx-target="#settings-picture" hx-swap="outerHTML" data-refusal="settings-picture-refusal">Remove<\/button>/,
 	);
 });
 

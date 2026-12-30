@@ -900,7 +900,8 @@ test("a person the owner turned building off for may delete no app, the family's
 
 		await me.usage?.setMayBuild(LEO, false);
 		assert.deepEqual([...(await leo.apps.deletable())], [], "the page offers him no Delete");
-		const shown = await (await page.fetch(new Request("http://localhost/apps"))).text();
+		const shownApps = async () => (await page.fetch(new Request("http://localhost/apps"))).text();
+		const shown = await shownApps();
 		assert.match(
 			shown,
 			/The administrator turned off making apps for you\. Mamilou still uses your apps and the family’s\./,
@@ -924,7 +925,7 @@ test("a person the owner turned building off for may delete no app, the family's
 			refused,
 			/Making apps is turned off for you, and deleting them with it: hide one you don’t want to see instead\./,
 		);
-		assert.match(refused, /href="\/apps\/family\/shopping"/, "still there");
+		assert.match(await shownApps(), /href="\/apps\/family\/shopping"/, "still there");
 		assert.equal(deletes(), before, "nothing was asked of Cliquet");
 		const upload = {
 			app: diary,

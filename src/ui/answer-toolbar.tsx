@@ -248,7 +248,7 @@ export function AnswerMenu({ language }: { language: Language }) {
 /** The id of the line that says why Ask again of `retry`'s message was refused. */
 const refusalId = (retry: Retry) => `retry-refusal-${retry.entry}`;
 
-/** What makes a button ask `retry`'s message again, and names the line that says why a limit refused it. */
+/** What makes a button ask `retry`'s message again, and names the line that says why it was refused. */
 const retryAttributes = (retry: Retry) => ({
 	"hx-post": retry.post,
 	"hx-vals": JSON.stringify({ entry: retry.entry }),
@@ -257,17 +257,17 @@ const retryAttributes = (retry: Retry) => ({
 });
 
 /**
- * Where the page says why a limit refused what a button asked (`data-refusal` names it): hidden and empty until then,
- * when app/messages.js writes the server's words in it, and calm, in the amber of a limit's notice.
+ * Where the page says why what a button asked was refused, by a limit say (`data-refusal` names it): hidden and empty
+ * until then, when app/connection.js writes why in it, and calm, in the amber of a limit's notice.
  */
 export function RefusalLine({ id }: { id: string }) {
-	return <p id={id} class="limit-refusal" hidden />;
+	return <p id={id} class="refusal-line" hidden />;
 }
 
 /**
  * Under a last turn that failed before it answered (its response's error, or the notice that the message got none):
  * Ask again, which makes a version with the same message, as the last answer's toolbar does, and the line that says
- * why a limit refused it.
+ * why it was refused.
  */
 export function FailedRetry({ retry, language }: { retry: Retry; language: Language }) {
 	return (

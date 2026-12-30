@@ -18,6 +18,7 @@ import {
 	numberParam,
 	pageMain,
 	pageResponse,
+	sayWhy,
 	wholeNumber,
 } from "../http.ts";
 import { streamSnapshots } from "../stream.ts";
@@ -29,7 +30,7 @@ import { streamSnapshots } from "../stream.ts";
  * place while it is refused.
  */
 export function routineRoutes(app: Hono<Env>): void {
-	/** Make a change to the routine a route names, and answer with the page it came from, saying why when refused. */
+	/** Make a change to the routine a route names, and answer with the page it came from, or with why it was refused. */
 	function change(c: Context, make: (routines: Me["routines"], id: number) => Promise<unknown>) {
 		const id = numberParam(c, "id");
 		return id === undefined ? c.notFound() : changed(c, () => make(me(c).routines, id));
@@ -98,21 +99,14 @@ export function routineRoutes(app: Hono<Env>): void {
 		return String(await form);
 	}
 
-	/** The answer to a save: the content of the page, in place of the page's rather than of the form that sent it. */
-	function saved(c: Context, error?: string) {
-		c.header("HX-Retarget", "#notes-main");
-		c.header("HX-Reswap", "morph:innerHTML");
-		return changeResponse(c, error);
-	}
-
 	app.get("/scheduled/:id{[0-9]+}/edit", async (c) => {
 		const id = numberParam(c, "id");
 		const form = id === undefined ? undefined : await routineForm(c, id);
 		return form === undefined ? c.notFound() : c.html(form);
 	});
-	// A save answers with the page's content in place of the form; refused, with the form again, as it was typed, unless
-	// the routine is gone. Its entry of MODELS comes only when another than the routine's was chosen, whose value is
-	// empty.
+	// A save answers with the page's content, in place of the page's rather than of the form that sent it; refused, with
+	// the form again, as it was typed, saying why, or only with why once the routine is gone. Its entry of MODELS comes
+	// only when another than the routine's was chosen, whose value is empty.
 	app.post("/scheduled/:id{[0-9]+}", async (c) => {
 		const id = numberParam(c, "id");
 		if (id === undefined) {
@@ -149,8 +143,10 @@ export function routineRoutes(app: Hono<Env>): void {
 		} catch (refusal) {
 			const error = refusalOf(c, refusal);
 			const again = await routineForm(c, id, error, typed);
-			return again === undefined ? saved(c, error) : c.html(again);
+			return again === undefined ? sayWhy(c, error, 409) : c.html(again);
 		}
-		return saved(c);
+		c.header("HX-Retarget", "#notes-main");
+		c.header("HX-Reswap", "morph:innerHTML");
+		return changeResponse(c);
 	});
 }

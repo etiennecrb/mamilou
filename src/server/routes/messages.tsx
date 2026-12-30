@@ -4,7 +4,10 @@ import { isConnectorId } from "../../extensions/connectors/catalog-model.ts";
 import { BadFile } from "../../extensions/conversations/files.ts";
 import type { OutgoingMessage } from "../../extensions/conversations/messaging.ts";
 import type { NewChat } from "../../extensions/conversations/new-chats.ts";
+import { t } from "../../i18n.ts";
+import type { Language } from "../../shared/language.ts";
 import {
+	type Context,
 	type Env,
 	field,
 	goTo,
@@ -15,27 +18,40 @@ import {
 	pageId,
 	parseId,
 	readFileField,
+	sayWhy,
 	wholeNumber,
 } from "../http.ts";
 
 /** Most files one message carries. */
 const MAX_FILES = 20;
 
+/** A form's `file` fields: none, one, or several (`parseBody` with `all`). */
+const filesIn = (form: Record<string, unknown>) => (form.file === undefined ? [] : [form.file].flat());
+
+/** Why a message is more than one may be, which its writer is told: too long, or with too many files. */
+function tooMuch(form: Record<string, unknown>, language: Language): string | undefined {
+	const { length } = field(form, "text").trim();
+	const figure = (value: number) => new Intl.NumberFormat(language).format(value);
+	if (length > MAX_MESSAGE) {
+		return t(language, "messageTooLong", { max: figure(MAX_MESSAGE), count: figure(length) });
+	}
+	return filesIn(form).length > MAX_FILES ? t(language, "messageTooManyFiles", { max: figure(MAX_FILES) }) : undefined;
+}
+
 /**
- * The message a composer POST carries, or `undefined` when it has neither text nor files, is too long, names a file
- * badly, or has no usable request ID.
+ * The message a composer POST carries, or `undefined` when it has neither text nor files, names a file badly, or has no
+ * usable request ID. Too long or with too many files, it was refused already (`tooMuch`).
  */
 function readMessage(
 	form: Record<string, unknown>,
 ): (OutgoingMessage & { requestId: string; chat: NewChat }) | undefined {
 	const text = field(form, "text").trim();
 	const requestId = pageId(form.requestId);
-	const fields = form.file === undefined ? [] : [form.file].flat();
-	const files = fields.map(readFileField);
-	if (files.length > MAX_FILES || files.some((file) => file === undefined)) {
+	const files = filesIn(form).map(readFileField);
+	if (files.some((file) => file === undefined)) {
 		return undefined;
 	}
-	if ((text === "" && files.length === 0) || text.length > MAX_MESSAGE || requestId === undefined) {
+	if ((text === "" && files.length === 0) || requestId === undefined) {
 		return undefined;
 	}
 	// What a new chat starts in, from the draft: its project, whether it reads the library (the composer menu's
@@ -69,13 +85,13 @@ function readConnectors(form: Record<string, unknown>): Record<string, boolean> 
 	return switched;
 }
 
-/** Send a message; one naming a file it cannot carry is a bad request, like any other malformed message. */
-async function badFile<T>(sending: Promise<T>): Promise<T | undefined> {
+/** Send a message, and answer with what `sent` makes of it; one naming a file no longer stored says so instead. */
+async function sending<T>(c: Context, message: Promise<T>, sent: (value: T) => Response): Promise<Response> {
 	try {
-		return await sending;
+		return sent(await message);
 	} catch (error) {
 		if (error instanceof BadFile) {
-			return undefined;
+			return sayWhy(c, t(languageOf(c), "messageFileGone"), 409);
 		}
 		throw error;
 	}
@@ -88,35 +104,35 @@ async function badFile<T>(sending: Promise<T>): Promise<T | undefined> {
 export function messageRoutes(app: Hono<Env>): void {
 	// The draft's first message: the conversation is created now, and the page navigates to it.
 	app.post("/new/messages", async (c) => {
-		const message = readMessage(await c.req.parseBody({ all: true }));
+		const form = await c.req.parseBody({ all: true });
+		const why = tooMuch(form, languageOf(c));
+		if (why !== undefined) {
+			return sayWhy(c, why, 413);
+		}
+		const message = readMessage(form);
 		if (message === undefined) {
 			return c.text("Bad message", 400);
 		}
 		const { chat, ...outgoing } = message;
-		const id = await badFile(me(c).start(outgoing, message.requestId, languageOf(c), chat));
-		if (id === undefined) {
-			return c.text("Bad message", 400);
-		}
-		return goTo(c, `/c/${id}`);
+		const started = me(c).start(outgoing, message.requestId, languageOf(c), chat);
+		return sending(c, started, (id) => goTo(c, `/c/${id}`));
 	});
 
 	app.post(
 		"/c/:id/messages",
 		onConversation(async (c, conversation) => {
-			const message = readMessage(await c.req.parseBody({ all: true }));
+			const form = await c.req.parseBody({ all: true });
+			const why = tooMuch(form, languageOf(c));
+			if (why !== undefined) {
+				return sayWhy(c, why, 413);
+			}
+			const message = readMessage(form);
 			if (message === undefined) {
 				return c.text("Bad message", 400);
 			}
 			const { chat: _, ...outgoing } = message;
-			const sent = await badFile(
-				me(c)
-					.send(conversation, outgoing, message.requestId, languageOf(c))
-					.then(() => true),
-			);
-			if (sent === undefined) {
-				return c.text("Bad message", 400);
-			}
-			return c.body(null, 204);
+			const sent = me(c).send(conversation, outgoing, message.requestId, languageOf(c));
+			return sending(c, sent, () => c.body(null, 204));
 		}),
 	);
 
@@ -128,13 +144,16 @@ export function messageRoutes(app: Hono<Env>): void {
 		onConversation(async (c, conversation) => {
 			const entry = parseId<EntryId>(c.req.param("entry") ?? "");
 			const form = await c.req.parseBody();
-			const text = field(form, "text").trim();
+			const why = tooMuch(form, languageOf(c));
+			if (why !== undefined) {
+				return sayWhy(c, why, 413);
+			}
 			const requestId = pageId(form.requestId);
-			if (entry === undefined || text.length > MAX_MESSAGE || requestId === undefined) {
+			if (entry === undefined || requestId === undefined) {
 				return c.text("Bad message", 400);
 			}
-			const version = await badFile(me(c).edit(conversation, entry, text, requestId, languageOf(c)));
-			return version === undefined ? c.text("Bad message", 400) : goTo(c, `/c/${version}`);
+			const edited = me(c).edit(conversation, entry, field(form, "text").trim(), requestId, languageOf(c));
+			return sending(c, edited, (version) => goTo(c, `/c/${version}`));
 		}),
 	);
 
@@ -148,8 +167,7 @@ export function messageRoutes(app: Hono<Env>): void {
 			if (entry === undefined) {
 				return c.text("Bad entry", 400);
 			}
-			const version = await badFile(me(c).retry(conversation, entry, languageOf(c)));
-			return version === undefined ? c.text("Bad message", 400) : goTo(c, `/c/${version}`);
+			return sending(c, me(c).retry(conversation, entry, languageOf(c)), (version) => goTo(c, `/c/${version}`));
 		}),
 	);
 
@@ -167,9 +185,9 @@ export function messageRoutes(app: Hono<Env>): void {
 	);
 
 	// "Send now" on a queued message: the running answer reads it at its next step rather than after it, unless that
-	// answer is another person's: the message then goes first after it. One no longer queued (taken up or withdrawn
-	// meanwhile) is a conflict; the stream shows where it went. One a limit keeps from the model stays queued, for the
-	// run's end to refuse it with its notice, and the page says why (`LimitReached`).
+	// answer is another person's: the message then goes first after it. One no longer queued, taken up or withdrawn
+	// meanwhile, waits for nothing: the stream shows where it went. One a limit keeps from the model stays queued, for
+	// the run's end to refuse it with its notice, and the page says why (`LimitReached`).
 	app.post(
 		"/c/:id/queue/:submission/steer",
 		onConversation(async (c, conversation) => {
@@ -177,9 +195,7 @@ export function messageRoutes(app: Hono<Env>): void {
 			if (submission === undefined) {
 				return c.notFound();
 			}
-			if ((await me(c).steer(conversation, submission, languageOf(c))) === "gone") {
-				return c.text("Not queued", 409);
-			}
+			await me(c).steer(conversation, submission, languageOf(c));
 			return c.body(null, 204);
 		}),
 	);

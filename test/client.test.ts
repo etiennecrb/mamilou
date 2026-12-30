@@ -48,20 +48,41 @@ const requests = (await import(new URL("../public/app/requests.js", import.meta.
 	FROM_SCRIPT: Record<string, string>;
 	request(address: string, init?: RequestInit): Promise<Response>;
 };
+const forms = (await import(new URL("../public/app/forms.js", import.meta.url).href)) as {
+	unsaved(form: unknown): boolean;
+};
 
-/** A request of the page that fails, by its status, its stream refused, by that in a list, or the last toast put away. */
-type Happens = number | [number] | "put away";
+/** The page's modules whose source has `pattern`. */
+function modulesWith(pattern: RegExp): string[] {
+	const dir = join(PUBLIC_DIR, "app");
+	return readdirSync(dir).filter((name) => pattern.test(readFileSync(join(dir, name), "utf8")));
+}
+
+/** A toast the page shows: `isConnected` until it closes. */
+type Toast = { title: string; category: string; duration: number; isConnected: boolean; close(): void };
+
+/** A line of the page that says why something was refused, as connection.js uses one. */
+type Line = { textContent: string; hidden: boolean; matches(): boolean; scrollIntoView(): void };
 
 /**
- * The toasts that connection.js shows, by the name of their words, as each thing of `round` happens in turn, then how
- * many are still there. It runs alone, on a page of nothing but toasts, and only the statuses it imports are the page's:
- * `forgetOthers` is called when it has the other pages forgotten.
+ * connection.js, alone on a page of nothing but its toasts and `lines`, by id, with the toasts it shows, what it has a
+ * screen reader say and `wait`, which has all it waits for pass. What it imports of the page's requests and forms is
+ * theirs; `forgetOthers` is called when it has the other pages forgotten.
  */
-function toastsOf(round: readonly Happens[], forgetOthers = () => {}): (string | number)[] {
-	const shown: { title: string; isConnected: boolean; close(): void }[] = [];
-	const toast = ({ title }: { title: string }) => {
+function connectionPage({
+	lines = {},
+	forgetOthers = () => {},
+}: {
+	lines?: Record<string, Line>;
+	forgetOthers?: () => void;
+} = {}) {
+	const shown: Toast[] = [];
+	const announced: string[] = [];
+	const toast = ({ title, category, duration }: { title: string; category: string; duration: number }) => {
 		const one = {
 			title,
+			category,
+			duration,
 			isConnected: true,
 			getAttribute: () => null,
 			close: () => {
@@ -71,21 +92,36 @@ function toastsOf(round: readonly Happens[], forgetOthers = () => {}): (string |
 		shown.push(one);
 		return one;
 	};
-	const kinds = ["offline", "unreachable", "signedOut", "failed"];
-	const dataset = Object.fromEntries(kinds.map((kind) => [`${kind}Title`, kind]));
+	const kinds = ["offline", "unreachable", "stale", "gone", "signedOut", "failed", "lost", "refused"];
+	const dataset = Object.fromEntries(
+		kinds.flatMap((kind) => [
+			[`${kind}Title`, kind],
+			[`${kind}Reason`, `${kind}: why`],
+		]),
+	);
 	const document = Object.assign(new EventTarget(), {
 		visibilityState: "visible",
 		body: { dataset: {} },
-		getElementById: () => ({ dataset, toast }),
+		dataset: {} as Record<string, string>,
+		getElementById: (id: string) => (id === "toaster" ? { dataset, toast } : (lines[id] ?? null)),
+		contains: (element: { gone?: boolean }) => element.gone !== true,
 	});
 	const nothing = () => {};
+	const timers = new Map<number, () => void>();
+	let timer = 0;
 	const page = createContext({
 		document,
 		navigator: { onLine: true },
+		location: { assign: nothing },
 		addEventListener: nothing,
-		setTimeout: nothing,
-		clearTimeout: nothing,
+		setTimeout: (run: () => void) => {
+			timers.set(++timer, run);
+			return timer;
+		},
+		clearTimeout: (id: number) => timers.delete(id),
 		...requests,
+		...forms,
+		announce: (words: string) => announced.push(words),
 		view: () => document,
 		forgetOthers,
 		reconnect: nothing,
@@ -95,11 +131,73 @@ function toastsOf(round: readonly Happens[], forgetOthers = () => {}): (string |
 	});
 	const source = readFileSync(join(PUBLIC_DIR, "app/connection.js"), "utf8");
 	runInContext(`"use strict";${source.replace(/^import [^;]+;$|^export /gm, "")}`, page);
+	const wait = () => {
+		for (const [id, run] of [...timers]) {
+			timers.delete(id);
+			run();
+		}
+	};
+	return { page, document, shown, announced, wait };
+}
+
+/**
+ * A request of the page that fails, by its status, or is answered; its stream that goes down, by the status it got in a
+ * list, or opens; time that passes; the last toast put away; an answer that sends the reader to another page; or one
+ * that sends them home, for its page is gone.
+ */
+type Happens = number | "answered" | [number?] | "opens" | "later" | "put away" | "sent on" | "sent home";
+
+/**
+ * Has `elt` make a request of htmx's on the page of `document`, which ends with `status`, 0 when nothing came back,
+ * `body` and `headers`. What it came to is heard from the request alone: `elt` may be off the page by then, and what
+ * htmx says of it there, nobody hears.
+ */
+function ends({
+	document,
+	elt,
+	status,
+	body = "",
+	headers = {},
+}: {
+	document: EventTarget;
+	elt: object;
+	status: number;
+	body?: string;
+	headers?: Record<string, string>;
+}) {
+	const getResponseHeader = (name: string) => headers[name] ?? null;
+	const xhr = Object.assign(new EventTarget(), { status, responseText: body, getResponseHeader });
+	for (const type of ["htmx:beforeRequest", "htmx:beforeSend"]) {
+		document.dispatchEvent(new CustomEvent(type, { detail: { elt, xhr } }));
+	}
+	xhr.dispatchEvent(new Event(status === 0 ? "error" : "load"));
+}
+
+/**
+ * The toasts that connection.js shows, by the name of their words, as each thing of `round` happens in turn, then how
+ * many are still there. `forgetOthers` is called when it has the other pages forgotten.
+ */
+function toastsOf(round: readonly Happens[], forgetOthers?: () => void): (string | number)[] {
+	const { page, document, shown, wait } = connectionPage(forgetOthers && { forgetOthers });
+	const fire = (type: string, detail = {}) => document.dispatchEvent(new CustomEvent(type, { detail }));
+	const happens = {
+		answered: () => ends({ document, elt: { dataset: {} }, status: 200 }),
+		opens: () => fire("live:open"),
+		later: wait,
+		"put away": () => shown.at(-1)?.close(),
+		"sent on": () => {
+			document.dataset.over = "/";
+		},
+		"sent home": () => {
+			fire("page-gone");
+			happens["sent on"]();
+		},
+	};
 	for (const what of round) {
-		if (what === "put away") {
-			shown.at(-1)?.close();
+		if (typeof what === "string") {
+			happens[what]();
 		} else if (Array.isArray(what)) {
-			document.dispatchEvent(new CustomEvent("live:down", { detail: { status: what[0] } }));
+			fire("live:down", { status: what[0] });
 		} else {
 			page.requestFailed(what);
 		}
@@ -124,11 +222,180 @@ test("a request answered 401 has the page say that the sign-in ended, once, and 
 		[[0], ["unreachable", 1], "no answer is Mamilou's to come back"],
 		[[502, 503, 504], ["unreachable", 1], "and so is a gateway's"],
 		[[500], ["failed", 1], "her own error is one"],
-		[[403, 404, 409, 424], [0], "her refusals are said where they belong, as is the failure of a service behind her"],
+		[[403, 404, 409, 424], [0], "a refusal is said by who asked, or where they did, as is a service behind her down"],
 		[[[403]], ["signedOut", 1], "a stream refused has the page sign in again"],
 	];
 	for (const [round, shown, why] of rounds) {
 		assert.deepEqual(toastsOf(round), shown, why);
+	}
+});
+
+test("a stream that goes down says so after a while, and what is wrong: nothing answers, or the page is no longer current", () => {
+	const rounds: [Happens[], (string | number)[], string][] = [
+		[[[]], [0], "at once, as a server restarts, nothing is said"],
+		[[[], "opens", "later"], [0], "nor of a stream that opened again meanwhile"],
+		[[[], "later"], ["unreachable", 1], "one that nothing answers has Mamilou out of reach"],
+		[[[502], "later", "answered"], ["unreachable", 0], "until something of hers answers"],
+		[[[500], "later"], ["stale", 1], "one answered with an error does not: she answers"],
+		[[[429], "later", "answered"], ["stale", 1], "what else she answers says nothing of it"],
+		[[[500], "later", "opens"], ["stale", 0], "only the stream does, as it opens"],
+		[[[500], "later", [500], "later"], ["stale", 1], "one toast is enough, however often it tries again"],
+		[[[500], "later", 502, [500], "later"], ["stale", "unreachable", 1], "a request that nothing answers is worse"],
+		[[[500], "later", 401], ["stale", "signedOut", 1], "and so is a sign-in that ended"],
+		[[[404]], ["gone", 1], "what the page shows was deleted: it says so as it goes"],
+		[["sent on", [404]], [0], "but not to who deleted it, whose answer sends them on"],
+		[["sent home", [404]], ["gone", 1], "and once to who changed something of it meanwhile"],
+	];
+	for (const [round, shown, why] of rounds) {
+		assert.deepEqual(toastsOf(round), shown, why);
+	}
+});
+
+test("a failure said while nobody looks at the page stays until its reader puts it away", () => {
+	const { page, document, shown } = connectionPage();
+	page.requestFailed(500);
+	document.visibilityState = "hidden";
+	page.requestFailed(500);
+	assert.deepEqual(
+		shown.map(({ duration }) => duration),
+		[8000, -1],
+	);
+});
+
+test("what a reader asked for as their network wakes is said to be lost, though nothing says yet that Mamilou is away", () => {
+	const { document, shown, wait } = connectionPage();
+	const show = (state: string) => {
+		document.visibilityState = state;
+		document.dispatchEvent(new Event("visibilitychange"));
+	};
+	const asked = { document, elt: { dataset: {} } };
+	const quiet = { document, elt: { dataset: { refusal: "" } } };
+	show("hidden");
+	ends({ ...asked, status: 0 });
+	show("visible");
+	ends({ ...asked, status: 0 });
+	ends({ ...quiet, status: 0 });
+	assert.deepEqual(
+		shown.map(({ title, duration }) => [title, duration]),
+		[
+			["lost", -1],
+			["lost", 8000],
+		],
+		"but for one whose module says it, or nobody asked for",
+	);
+	wait();
+	ends({ ...asked, status: 0 });
+	assert.equal(shown.at(-1)?.title, "unreachable", "and once the wait is over, she is out of reach");
+});
+
+test("an answer of Mamilou's says why it refused, even to a browser that takes the device for offline", () => {
+	const { page, document, shown } = connectionPage();
+	page.navigator.onLine = false;
+	const asked = { document, elt: { dataset: {} } };
+	ends({ ...asked, status: 409, body: "It is archived.", headers: { "App-Reason": "1" } });
+	ends({ ...asked, status: 0 });
+	assert.deepEqual(
+		shown.map(({ title }) => title),
+		["It is archived.", "offline"],
+	);
+});
+
+/**
+ * What sent a request of htmx's: the line it names (`data-refusal`), whether it is `gone` from the page since, and
+ * whether the dialog that line is in was `closed`.
+ */
+type Sender = { refusal?: string; gone?: boolean; closed?: boolean };
+
+/**
+ * What a reader sees, and hears, of a request that `sender` made and that was answered `status` with `body`, a page
+ * whose line named "line" is there: its toasts, that line unless it is hidden, and what is said aloud.
+ */
+function saidOf(
+	status: number,
+	body: string,
+	{ refusal, gone = false, closed = false }: Sender,
+	headers: Record<string, string> = {},
+) {
+	const line = {
+		textContent: "",
+		hidden: true,
+		matches: () => false,
+		closest: () => (closed ? {} : null),
+		scrollIntoView: () => {},
+	};
+	const { document, shown, announced } = connectionPage({ lines: { line } });
+	const elt = { dataset: refusal === undefined ? {} : { refusal }, gone, matches: () => false };
+	ends({ document, elt, status, body, headers });
+	const said = {
+		toasts: shown.map(({ title, category }) => `${category}: ${title}`),
+		line: line.hidden ? "" : line.textContent,
+		announced,
+	};
+	document.dispatchEvent(new CustomEvent("htmx:beforeRequest", { detail: { elt } }));
+	assert.equal(line.hidden, true, "asked again, the line goes until the answer");
+	return said;
+}
+
+test("a request refused says why, once: on the line that what sent it names, or in a toast", () => {
+	const marked = { "App-Reason": "1" };
+	const words = "This is no longer there.";
+	const rounds: [Parameters<typeof saidOf>, Partial<ReturnType<typeof saidOf>>, string][] = [
+		[[404, words, {}, marked], { toasts: [`error: ${words}`] }, "a control with no line of its own has a toast say it"],
+		[
+			[409, words, {}, { ...marked, "Limit-Reached": "person" }],
+			{ toasts: [`warning: ${words}`] },
+			"a limit is no error, and shows in its amber",
+		],
+		[
+			[409, words, { refusal: "line" }, marked],
+			{ line: words, announced: [words] },
+			"one that names a line shows it there",
+		],
+		[[409, words, { refusal: "" }, marked], {}, "the composer and a library say theirs themselves"],
+		[
+			[409, words, { refusal: "", gone: true }, marked],
+			{ toasts: [`error: ${words}`] },
+			"unless the reader went from their page meanwhile, or an update took it away",
+		],
+		[
+			[409, words, { refusal: "elsewhere" }, marked],
+			{ toasts: [`error: ${words}`] },
+			"or the line is gone from the page",
+		],
+		[
+			[409, words, { refusal: "line", closed: true }, marked],
+			{ toasts: [`error: ${words}`] },
+			"or in a dialog closed before the answer",
+		],
+	];
+	for (const [asked, expected, why] of rounds) {
+		assert.deepEqual(saidOf(...asked), { toasts: [], line: "", announced: [], ...expected }, why);
+	}
+});
+
+test("an answer that is not marked as the app's words is never shown: the page says what its status means", () => {
+	const page = "<!DOCTYPE html><html><head><title>Bad gateway</title></head></html>";
+	const named = { refusal: "line" };
+	for (const [status, title, category] of [
+		[403, "refused", "error"],
+		[413, "refused", "error"],
+		[429, "refused", "error"],
+		[500, "failed", "error"],
+		[0, "unreachable", "warning"],
+		[502, "unreachable", "warning"],
+		[525, "unreachable", "warning"],
+		[526, "unreachable", "warning"],
+		[401, "signedOut", "warning"],
+	] as const) {
+		assert.deepEqual(
+			saidOf(status, page, {}),
+			{ toasts: [`${category}: ${title}`], line: "", announced: [] },
+			`${status}: a toast, once`,
+		);
+		const onLine = saidOf(status, page, named);
+		const refused = title === "refused";
+		assert.deepEqual(onLine.toasts, refused ? [] : [`${category}: ${title}`], `${status}: the line is for a refusal`);
+		assert.equal(onLine.line, refused ? "refused: why" : "", `${status}: in the page's words`);
 	}
 });
 
@@ -157,22 +424,28 @@ test("every request of the page says that a script makes it, so that Cloudflare 
 		],
 	);
 	// Whatever else sends one names the header itself: htmx (navigate.js), an upload and PDF.js.
-	const dir = join(PUBLIC_DIR, "app");
-	const having = (pattern: RegExp) =>
-		readdirSync(dir).filter((name) => pattern.test(readFileSync(join(dir, name), "utf8")));
-	const senders = having(
+	const senders = modulesWith(
 		/\b(?:fetch|sendBeacon|getDocument)\(|new (?:XMLHttpRequest|EventSource|WebSocket)\b|"htmx:configRequest"/,
 	);
 	assert.deepEqual(senders, ["navigate.js", "pdf.js", "requests.js", "uploads.js"]);
-	assert.deepEqual(having(/^(?!import).*\bFROM_SCRIPT\b/m), senders);
+	assert.deepEqual(modulesWith(/^(?!import).*\bFROM_SCRIPT\b/m), senders);
+});
+
+test("a failed answer is read only for the words it marks as the reader's, in one module", () => {
+	// The others read an answer that came as asked: a dictation, a page, a preview, and a file's chip, known by its markup.
+	assert.deepEqual(modulesWith(/\.responseText\b|\.text\(\)/), [
+		"dictation.js",
+		"navigate.js",
+		"panel.js",
+		"requests.js",
+		"uploads.js",
+	]);
 });
 
 test("a live update waits on a form always there only while a field differs from what the server sent or it shows a refusal", async () => {
 	type Field = { type: string; value?: string; defaultValue?: string; checked?: boolean; defaultChecked?: boolean };
 	type Option = { selected: boolean; defaultSelected: boolean };
-	const { unsaved } = (await import(new URL("../public/app/forms.js", import.meta.url).href)) as {
-		unsaved(form: unknown): boolean;
-	};
+	const { unsaved } = forms;
 	/**
 	 * A form of `fields` and of the `options` of its lists, showing a refusal when `refused`, at a field marked invalid
 	 * or in an alert that is not hidden, as the page has it.

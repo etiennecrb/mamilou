@@ -274,7 +274,7 @@ test("Ask again under a refused message makes no version while capped and says w
 		assert.doesNotMatch(page, /data-limit="person"[^>]*data-variant="destructive"/);
 		// Its button names the line that says why it is refused, hidden until then.
 		assert.match(page, new RegExp(`data-refusal="retry-refusal-${refused.id}"`));
-		assert.match(page, new RegExp(`<p id="retry-refusal-${refused.id}" class="limit-refusal" hidden=""></p>`));
+		assert.match(page, new RegExp(`<p id="retry-refusal-${refused.id}" class="refusal-line" hidden=""></p>`));
 
 		// Pressed while capped, in either language and however often: no version, nothing written or sent.
 		assert.deepEqual(await askAgain(agent, OTHER, id, refused.id), {
@@ -374,7 +374,7 @@ test("Ask again that forks would refuse anyway is refused for that, not for the 
 		const refused = {
 			status: 409,
 			limit: null,
-			text: `message ${first.id} of conversation ${id} cannot be asked again`,
+			text: "This message can no longer be asked again.",
 			version: undefined,
 		};
 		assert.deepEqual(await askAgain(agent, OTHER, id, first.id), refused);

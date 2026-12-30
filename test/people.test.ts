@@ -207,7 +207,11 @@ test("a person's picture is everyone's to see in place of their initial, and onl
 		assert.equal((await me.list("en")).find((row) => row.id === id)?.owner.picture, sha);
 
 		// Only a picture: what is not one is refused and leaves hers as it was, and no other stored file is served here.
-		assert.equal((await app.fetch(picture("marie", new TextEncoder().encode("<svg></svg>")))).status, 415);
+		const refused = await app.fetch(picture("marie", new TextEncoder().encode("<svg></svg>")));
+		assert.deepEqual(
+			[refused.status, refused.headers.get("app-reason"), await refused.text()],
+			[415, "1", "This picture can't be read: try a JPEG or PNG one."],
+		);
 		assert.equal((await marie.people()).pictures?.[MARIE], sha);
 		assert.equal((await app.fetch(picture("marie", new Uint8Array(300_000)))).status, 413, "past MAX_BODY");
 		const upload = await agent.upload(Readable.from([new TextEncoder().encode("a private note")]), "note.txt");

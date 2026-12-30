@@ -1,5 +1,6 @@
-// Dialogs: opening and closing the page's <dialog>s, the app's own confirmation in place of the browser's, and a
-// phone's menus as sheets.
+// Dialogs: opening and closing the page's <dialog>s, with the page's notices in the one on top, the app's own
+// confirmation in place of the browser's, and a phone's menus as sheets.
+import { sayFailure } from "./connection.js";
 
 // --- Dialogs -------------------------------------------------------------------------------------------------
 // Native <dialog> handles focus trapping, Escape and the top layer. `data-dialog-open="<id>"` opens one;
@@ -16,6 +17,8 @@ export function openDialog(dialog) {
 	} else {
 		dialog.setAttribute("open", "");
 	}
+	opened.push(dialog);
+	placeNotices();
 }
 
 export function closeDialog(dialog) {
@@ -27,6 +30,8 @@ export function closeDialog(dialog) {
 	} else {
 		dialog.removeAttribute("open");
 	}
+	// At once: the view it is in may go next, and the notices with it.
+	placeNotices();
 }
 
 // One listener for every trigger, those a snapshot or a swap brings in later too.
@@ -50,6 +55,35 @@ document.addEventListener("click", (event) => {
 		closeDialog(event.target);
 	}
 });
+
+// --- Notices over a dialog -------------------------------------------------------------------------------------
+// An open dialog has all the rest of the page behind its backdrop and out of reach, and what fails in it says so in a
+// notice (app/connection.js): the page's notices go in the dialog opened last, in the box that holds them, and back to
+// the page once none is open.
+const notices = document.querySelector("[data-notices]");
+const page = notices?.parentElement;
+/** The dialogs opened, the last one on top; those closed since leave as the notices are placed. */
+let opened = [];
+
+function placeNotices() {
+	opened = opened.filter((dialog) => dialog.open && dialog.isConnected);
+	const over = opened.at(-1) ?? page;
+	if (notices && notices.parentElement !== over) {
+		over.append(notices);
+	}
+}
+
+// One closed by Escape. The event does not bubble.
+document.addEventListener("close", placeNotices, true);
+
+// A dialog whose content htmx draws again, as the usage page's that removes a person, would lose them with it: they are
+// out of it meanwhile.
+document.addEventListener("htmx:beforeSwap", ({ detail: { shouldSwap, target } }) => {
+	if (shouldSwap && target?.contains(notices)) {
+		page.append(notices);
+	}
+});
+document.addEventListener("htmx:afterSwap", placeNotices);
 
 /** The menus open in `within`, each of which closes itself (`close`). */
 export const openMenus = (within = document) =>
@@ -116,6 +150,7 @@ confirmDialog?.querySelector("[data-confirm-yes]")?.addEventListener("click", ()
 	}
 	if (!target) {
 		console.error("the confirmed request has nowhere to go", confirmed.path);
+		sayFailure("refused");
 		return;
 	}
 	let values = {};

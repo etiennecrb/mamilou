@@ -10,7 +10,7 @@ import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { fileResponse } from "../files.tsx";
 import { bareFrameOf, ownModesOf, viewerOf } from "../frame.tsx";
-import { type Context, type Env, field, goTo, languageOf, type Me, me, pageResponse } from "../http.ts";
+import { type Context, type Env, field, goTo, languageOf, type Me, me, pageResponse, sayWhy } from "../http.ts";
 
 /**
  * The person's own settings: their name and picture, what the assistant makes for them, their connectors, the devices
@@ -51,7 +51,7 @@ export function settingsRoutes(app: Hono<Env>): void {
 		}
 		const my = me(c);
 		if (!(await my.setPicture([new Uint8Array(await picture.arrayBuffer())]))) {
-			return c.text("Not a picture", 415);
+			return sayWhy(c, t(languageOf(c), "pictureUnreadable"), 415);
 		}
 		return profileResponse(c, my);
 	});
@@ -244,14 +244,14 @@ export function settingsRoutes(app: Hono<Env>): void {
 		return c.body(null, 204);
 	});
 
-	// A notification that says they work, to the device the page is on. Its push service's refusal is a 502, which the
-	// page says in Settings.
+	// A notification that says they work, to the device the page is on. Its push service's refusal, which the page says in
+	// Settings, is a 424, as a voice's failure is (`voice.tsx`): the page takes a 502 for Mamilou out of reach.
 	app.post("/push/test", async (c) => {
 		const sent = await me(c).push.test(field(await c.req.parseBody(), "endpoint"));
 		if (sent === "sent") {
 			return c.body(null, 204);
 		}
-		return sent === "failed" ? c.text("Push failed", 502) : c.text("Unknown device", 404);
+		return sent === "failed" ? c.text("Push failed", 424) : c.text("Unknown device", 404);
 	});
 
 	// A person's picture, for everyone in the family, as their name is. Only a picture: no other stored file is

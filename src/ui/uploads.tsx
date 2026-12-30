@@ -55,9 +55,7 @@ export function RefusedChip({ name, reason, language }: { name: string; reason: 
 		<li class="file-chip" data-refused>
 			<FileIcon />
 			<span class="file-chip-name">{name}</span>
-			<span class="file-chip-meta text-destructive">
-				{t(language, REFUSALS[reason], { max: formatBytes(FILE_MAX, language) })}
-			</span>
+			<span class="file-chip-meta">{t(language, REFUSALS[reason], { max: formatBytes(FILE_MAX, language) })}</span>
 			<RemoveButton name={name} language={language} />
 		</li>
 	);
@@ -65,8 +63,8 @@ export function RefusedChip({ name, reason, language }: { name: string; reason: 
 
 /**
  * The chip app/composer.js shows while a file uploads, a spinner in place of its icon and how much has gone up
- * (`data-progress-label`), then swaps for the server's (`UploadChip` or `RefusedChip`). If the upload never gets an
- * answer, app/composer.js marks it failed with `data-failed-label`.
+ * (`data-progress-label`), then swaps for the server's (`UploadChip` or `RefusedChip`). If the upload gets no such
+ * answer, app/composer.js marks it as a refused one, with `data-failed-label`.
  */
 export function UploadTemplate({ language }: { language: Language }) {
 	return (

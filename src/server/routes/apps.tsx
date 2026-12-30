@@ -31,6 +31,7 @@ import {
 	pageId,
 	pageResponse,
 	SCREEN_CALL_BODY,
+	sayWhy,
 } from "../http.ts";
 import { keptUntil, onAny, streamSnapshots } from "../stream.ts";
 
@@ -47,8 +48,8 @@ function jsonObject(text: string): Record<string, unknown> | undefined {
 }
 
 /**
- * What a refusal of the family's apps service says on the Apps page: `notOwn` for a change to an app that is not the
- * viewer's, and `barred` for one only a person who may build makes.
+ * What a refusal of the family's apps service says: `notOwn` for a change to an app that is not the viewer's, and
+ * `barred` for one only a person who may build makes.
  */
 function refusalText(
 	language: Language,
@@ -128,22 +129,28 @@ export function appRoutes(app: Hono<Env>): void {
 		return { view, read: reached, deletable, makers, roles, builds };
 	}
 
-	/** The Apps page's content, saying why a change was refused; read again from the service only when the page opens. */
-	async function appsMain(c: Context, error?: string, read = false) {
-		const page = await appsPage(me(c), read);
-		return (<AppsView page={page} language={languageOf(c)} error={error} />).toString();
+	/** The Apps page's content; read again from the service only when the page opens (`read`). */
+	async function appsMain(c: Context, read = false) {
+		return (<AppsView page={await appsPage(me(c), read)} language={languageOf(c)} />).toString();
 	}
 
 	/**
-	 * Make a change on the Apps page, and answer with its content, saying why when the service refused, with `notOwn`
-	 * for an app that is not the viewer's.
+	 * Why the family's apps service did not do what a person asked, in `words`. The service down is a 424, as a voice's is
+	 * (`voice.tsx`): the page takes a 502 for Mamilou out of reach.
+	 */
+	const refused = (c: Context, error: AppsError, words: string) =>
+		sayWhy(c, words, error.reason === "unreachable" ? 424 : 409);
+
+	/**
+	 * Make a change on the Apps page, and answer with its content, or with why the service refused, with `notOwn` for an
+	 * app that is not the viewer's.
 	 */
 	async function appsChange(c: Context, change: (my: Me) => Promise<unknown>, notOwn?: MessageKey) {
 		try {
 			await change(me(c));
 		} catch (error) {
 			if (error instanceof AppsError) {
-				return c.html(await appsMain(c, refusalText(languageOf(c), error, notOwn)));
+				return refused(c, error, refusalText(languageOf(c), error, notOwn));
 			}
 			throw error;
 		}
@@ -151,7 +158,7 @@ export function appRoutes(app: Hono<Env>): void {
 	}
 
 	app.get("/apps", async (c) => {
-		const [frame, main, notes] = await Promise.all([frameOf(c), appsMain(c, undefined, true), me(c).notes.read()]);
+		const [frame, main, notes] = await Promise.all([frameOf(c), appsMain(c, true), me(c).notes.read()]);
 		return pageResponse(c, <AppsPage {...frame} notes={notes} title={t(languageOf(c), "apps")} main={raw(main)} />);
 	});
 	app.get("/apps/main", async (c) => c.html(await appsMain(c)));
@@ -185,7 +192,7 @@ export function appRoutes(app: Hono<Env>): void {
 		const confirm = field(form, "confirm").trim();
 		// Its name typed again, as the dialog asks: the service checks it too.
 		if (confirm !== namePart(deleted) && confirm !== deleted) {
-			return c.html(await appsMain(c, t(languageOf(c), "appsDeleteMismatch", { name: namePart(deleted) })));
+			return sayWhy(c, t(languageOf(c), "appsDeleteMismatch", { name: namePart(deleted) }), 409);
 		}
 		return appsChange(c, (my) => my.apps.remove(deleted, confirm));
 	});
@@ -290,7 +297,7 @@ export function appRoutes(app: Hono<Env>): void {
 	async function clickResponse(c: Context, screen: ScreenCall) {
 		const text = await c.req.text();
 		if (text.length > (screen.panel === undefined ? CALL_MAX : SCREEN_CALL_BODY)) {
-			return c.text("Too large", 413);
+			return sayWhy(c, t(languageOf(c), "tooLarge"), 413);
 		}
 		const body = jsonObject(text);
 		if (body === undefined) {
@@ -303,9 +310,7 @@ export function appRoutes(app: Hono<Env>): void {
 		} catch (error) {
 			if (error instanceof AppsError) {
 				// A builder's panel, for someone the owner turned building off for, says only that.
-				const said = error.text ?? refusalText(languageOf(c), error, "appsNotOwn", "screenBarred");
-				// The service down is a 424, as a voice's is (`voice.tsx`): the page takes a 502 for Mamilou out of reach.
-				return c.text(said, error.reason === "unreachable" ? 424 : 409);
+				return refused(c, error, error.text ?? refusalText(languageOf(c), error, "appsNotOwn", "screenBarred"));
 			}
 			throw error;
 		}

@@ -3,7 +3,19 @@ import { CALENDAR_PROPOSAL_TOOLS, CREATE_MAX } from "../../extensions/calendar/c
 import { LIBRARY_REQUEST_TOOL } from "../../extensions/library/library.ts";
 import { QUESTIONS_MAX, type Reply } from "../../extensions/questions/ask.ts";
 import { ROUTINE_PROPOSAL_TOOLS } from "../../extensions/routines/routines.ts";
-import { type Env, field, languageOf, MAX_MESSAGE, me, numberParam, onConversation, wholeNumber } from "../http.ts";
+import { t } from "../../i18n.ts";
+import {
+	type Context,
+	type Env,
+	field,
+	languageOf,
+	MAX_MESSAGE,
+	me,
+	numberParam,
+	onConversation,
+	sayWhy,
+	wholeNumber,
+} from "../http.ts";
 
 /** The call a card's form answers: a provider's own call ID, only ever compared with the ones stored. */
 function callOf(form: Record<string, unknown>): string | undefined {
@@ -37,6 +49,9 @@ function readAnswer(form: Record<string, unknown>): { call: string; reply: Reply
 	return { call, reply: { picked, texts } };
 }
 
+/** The answer to one on a card no longer open: its turn stopped, someone answered it, or another message followed. */
+const closed = (c: Context) => sayWhy(c, t(languageOf(c), "cardClosed"), 409);
+
 /**
  * What the person answers in a turn, which the call that asked waits for: a question's card, a request to read the
  * library, a held step, a change to the calendar, a routine. And the chips under an answer, for the notes it changed.
@@ -53,7 +68,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			}
 			const result = await me(c).answer(conversation, answer.call, answer.reply);
 			if (result === "closed") {
-				return c.text("Question closed", 409);
+				return closed(c);
 			}
 			if (result === "empty") {
 				return c.text("No answer", 400);
@@ -82,7 +97,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			}
 			const answer = decision === "allow" ? "once" : "refuse";
 			const result = await me(c).approve(conversation, call, LIBRARY_REQUEST_TOOL, answer, paths as string[]);
-			return result === "closed" ? c.text("Request closed", 409) : c.body(null, 204);
+			return result === "closed" ? closed(c) : c.body(null, 204);
 		}),
 	);
 
@@ -100,7 +115,7 @@ export function cardRoutes(app: Hono<Env>): void {
 				return c.text("Bad answer", 400);
 			}
 			const result = await me(c).approve(conversation, call, tool, answer);
-			return result === "closed" ? c.text("Card closed", 409) : c.body(null, 204);
+			return result === "closed" ? closed(c) : c.body(null, 204);
 		}),
 	);
 
@@ -132,7 +147,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			}
 			const answer = decision === "approve" ? "once" : "refuse";
 			const result = await me(c).approve(conversation, call, CALENDAR_PROPOSAL_TOOLS, answer, picks.map(Number));
-			return result === "closed" ? c.text("Proposal closed", 409) : c.body(null, 204);
+			return result === "closed" ? closed(c) : c.body(null, 204);
 		}),
 	);
 
@@ -158,7 +173,7 @@ export function cardRoutes(app: Hono<Env>): void {
 			};
 			const answer = decision === "approve" ? "once" : "refuse";
 			const result = await me(c).approve(conversation, call, ROUTINE_PROPOSAL_TOOLS, answer, choice);
-			return result === "closed" ? c.text("Proposal closed", 409) : c.body(null, 204);
+			return result === "closed" ? closed(c) : c.body(null, 204);
 		}),
 	);
 

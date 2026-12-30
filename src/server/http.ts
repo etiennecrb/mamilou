@@ -3,7 +3,7 @@ import type { Conversation, ConversationId, EntryId, SubmissionId } from "@earen
 import type { Hono, Context as HonoContext } from "hono";
 import { getCookie } from "hono/cookie";
 import type { JSX } from "hono/jsx/jsx-runtime";
-import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { ClientErrorStatusCode, ContentfulStatusCode } from "hono/utils/http-status";
 import type { Agent } from "../agent/agent.ts";
 import { isSha } from "../shared/file-store.ts";
 import { isLanguage, type Language, preferredLanguage } from "../shared/language.ts";
@@ -119,6 +119,17 @@ export function gate(app: Hono<Env>, path: string, open: (c: Context) => boolean
 export function goTo(c: Context, path: string) {
 	c.header("HX-Redirect", path);
 	return c.body(null, 204);
+}
+
+/**
+ * A refusal, or the failure of a service behind Mamilou, with why in `words`, which are for the person and in their
+ * language: `App-Reason` says so, and the page shows them where the request was made, or in a toast (app/connection.js).
+ * Any other failed answer's words, a route's own short ones or a proxy's page, are never shown: the page says what it
+ * knows of the cause instead.
+ */
+export function sayWhy(c: Context, words: string, status: ClientErrorStatusCode) {
+	c.header("App-Reason", "1");
+	return c.text(words, status);
 }
 
 /** A whole `page`: never cached, since pages are live snapshots. */

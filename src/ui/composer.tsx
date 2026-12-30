@@ -78,7 +78,7 @@ export function Composer({
 	const { language } = menus;
 	return (
 		<div id="composer-block" class="w-full">
-			<form id="composer" class="composer" hx-post={post} hx-swap="none">
+			<form id="composer" class="composer" hx-post={post} hx-swap="none" data-refusal="">
 				<input type="hidden" name="requestId" />
 				{project !== undefined && (
 					<>
@@ -130,8 +130,9 @@ export function Composer({
 			</form>
 			<UploadTemplate language={language} />
 			<PendingMessageTemplate />
+			{/* The reason is app/composer.js's to fill: the server's words, or what the page knows. */}
 			<p class="send-error mt-2 px-4 text-sm text-destructive" role="status">
-				{t(language, "sendError")}
+				{t(language, "sendError")} <span data-send-reason />
 			</p>
 			<p class="offline-notice mt-2 px-4 text-sm text-muted-foreground" role="status">
 				{t(language, "offlineNotice")}
@@ -146,7 +147,7 @@ export function Composer({
 					data-microphone-failed={t(language, "dictateMicrophoneFailed")}
 					data-at-limit={t(language, "dictateAtLimit")}
 					data-nothing-heard={t(language, "dictateNothingHeard")}
-					data-unreachable={t(language, "dictateUnreachable")}
+					data-failed={t(language, "dictateFailed")}
 				/>
 			)}
 		</div>

@@ -8,7 +8,6 @@ import type { Language } from "../shared/language.ts";
 import { dayOf } from "./dates.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { ErrorAlert } from "./form.tsx";
 import { ChevronRightIcon, FolderIcon, ListChecksIcon, NotebookIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { noteTitle, TrashActions } from "./note.tsx";
 
@@ -119,18 +118,7 @@ function FamilyCard({ note, language, timeZone }: { note: Note; language: Langua
  * The Notes page: Family in its card, then the other notes the reader reads, the family's marked, then the archive and
  * the trash, folded. Every note opens in the panel.
  */
-export function NotesIndex({
-	data,
-	language,
-	timeZone,
-	error,
-}: {
-	data: NotesData;
-	language: Language;
-	timeZone: string;
-	/** Why the last change could not be made. */
-	error?: string;
-}) {
+export function NotesIndex({ data, language, timeZone }: { data: NotesData; language: Language; timeZone: string }) {
 	const family = data.notes.find((note) => note.special === "family");
 	const topics = data.notes.filter((note) => note.special === undefined && note.state === "active").sort(newestFirst);
 	const archived = data.notes.filter((note) => note.state === "archived").sort(newestFirst);
@@ -139,7 +127,6 @@ export function NotesIndex({
 		.sort((a, b) => (b.trashed ?? 0) - (a.trashed ?? 0));
 	return (
 		<div class="notes">
-			<ErrorAlert error={error} />
 			{family !== undefined && (
 				<div class="notes-section">
 					<FamilyCard note={family} language={language} timeZone={timeZone} />

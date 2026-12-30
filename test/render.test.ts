@@ -86,9 +86,7 @@ test("a queued follow-up can be sent now, and a steer says it is read at the age
 	assert.equal(out.split("<span>Send now</span></button>").length, 2);
 	// Under it, the line that says why a limit refused it, hidden until then.
 	assert.ok(out.includes('data-refusal="queued-5-refusal"'));
-	assert.ok(
-		out.includes('<span>Send now</span></button><p id="queued-5-refusal" class="limit-refusal" hidden=""></p>'),
-	);
+	assert.ok(out.includes('<span>Send now</span></button><p id="queued-5-refusal" class="refusal-line" hidden=""></p>'));
 	assert.ok(!out.includes("queued-4-refusal"));
 	// Each message keeps its node while the live part is morphed around it, the steps' container included before any.
 	assert.ok(out.includes('<div class="space-y-3 empty:hidden"></div><div id="queued-4"'));
@@ -688,7 +686,7 @@ test("a last turn that failed before answering offers to ask its message again u
 		);
 	// With the line that says why a limit refused it, hidden until then.
 	const button =
-		/<div class="failed-retry"><button class="btn" data-variant="outline" data-size="sm" type="button" hx-post="\/c\/4\/retry" hx-vals="\{&quot;entry&quot;:77\}" hx-disabled-elt="this" data-refusal="retry-refusal-77"><svg[\s\S]*?<\/svg>Ask again<\/button><p id="retry-refusal-77" class="limit-refusal" hidden=""><\/p><\/div>/;
+		/<div class="failed-retry"><button class="btn" data-variant="outline" data-size="sm" type="button" hx-post="\/c\/4\/retry" hx-vals="\{&quot;entry&quot;:77\}" hx-disabled-elt="this" data-refusal="retry-refusal-77"><svg[\s\S]*?<\/svg>Ask again<\/button><p id="retry-refusal-77" class="refusal-line" hidden=""><\/p><\/div>/;
 	// Its response's error, or the notice that the message got no answer.
 	for (const last of [[assistant("", "error", "overloaded")], [notice]]) {
 		const out = await draw(last, { retry: 77 });

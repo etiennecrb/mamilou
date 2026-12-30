@@ -264,7 +264,7 @@ test("a role chosen inside an app's screen stays across a tap and the read after
 	}
 });
 
-test("a tap on a screen while Cliquet is down says that the apps can't be reached, not that Mamilou can't", async (t) => {
+test("a tap on a screen, or an app deleted, while Cliquet is down says that the apps can't be reached, not that Mamilou can't", async (t) => {
 	t.mock.method(console, "error", () => {});
 	fauxApps.reset();
 	const setup = devCliquet();
@@ -298,12 +298,22 @@ test("a tap on a screen while Cliquet is down says that the apps can't be reache
 				}),
 			}),
 		);
+	const deletes = () =>
+		app.fetch(
+			new Request("http://localhost/apps/delete", {
+				method: "POST",
+				headers: { "hx-request": "true" },
+				body: new URLSearchParams({ app: "family/shopping", confirm: "shopping" }),
+			}),
+		);
 	try {
 		assert.equal((await tap()).status, 200);
 		down = true;
-		const failed = await tap();
-		assert.equal(await failed.text(), "The apps can't be reached right now. Try again in a moment.");
-		assert.equal(failed.status, 424, "never a gateway's 502, which the page takes for Mamilou being out of reach");
+		for (const failed of [await tap(), await deletes()]) {
+			assert.equal(await failed.text(), "The apps can't be reached right now. Try again in a moment.");
+			assert.equal(failed.headers.get("app-reason"), "1");
+			assert.equal(failed.status, 424, "never a gateway's 502, which the page takes for Mamilou being out of reach");
+		}
 	} finally {
 		await agent.close();
 	}

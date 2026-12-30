@@ -24,7 +24,6 @@ import type { Language } from "../shared/language.ts";
 import { Dialog, DialogCancel } from "./dialog.tsx";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { ErrorAlert } from "./form.tsx";
 import { EyeIcon, EyeOffIcon, LayoutGridIcon, TrashIcon, UsersIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
 import { RelayedBubble, type Waiting } from "./message.tsx";
@@ -233,9 +232,9 @@ function AppsSection({
 
 /**
  * The Apps page's content: the viewer's own apps, then the family's, and those hidden from Mamilou, folded. A section
- * with nothing in it is left out. There is no New app: Mamilou makes them. `error` says why a change was refused.
+ * with nothing in it is left out. There is no New app: Mamilou makes them.
  */
-export function AppsView({ page, language, error }: { page: AppsPageData; language: Language; error?: string }) {
+export function AppsView({ page, language }: { page: AppsPageData; language: Language }) {
 	const { view } = page;
 	const hidden = new Set(view.hidden);
 	const kinds: [AppKind, readonly AppRow[]][] = [
@@ -249,7 +248,6 @@ export function AppsView({ page, language, error }: { page: AppsPageData; langua
 	const [own, family] = [shown(view.own), shown(view.family)];
 	return (
 		<div class="flex flex-col gap-6">
-			<ErrorAlert error={error} />
 			{!page.read && (
 				<div class="alert" role="status">
 					<section>{t(language, "appsUnreachable")}</section>
@@ -313,7 +311,8 @@ function slotted(text: string, slot: string, filler: Child) {
 
 /**
  * Deleting an app, from its menu: the dialog names the app as its tile does and asks for its name again, as its
- * address writes it, which app/apps.js fills in from the item that opened it, and posts it with the app.
+ * address writes it, which app/apps.js fills in from the item that opened it, and posts it with the app. Refused, a name
+ * typed wrong say, it stays and says why.
  */
 export function AppDeleteDialog({ language }: { language: Language }) {
 	return (
@@ -334,7 +333,14 @@ export function AppDeleteDialog({ language }: { language: Language }) {
 			}
 		>
 			<section>
-				<form id="app-delete-form" class="form" hx-post="/apps/delete" hx-target="#notes-main" data-app-delete-form>
+				<form
+					id="app-delete-form"
+					class="form grid gap-2"
+					hx-post="/apps/delete"
+					hx-target="#notes-main"
+					data-app-delete-form
+					data-refusal="app-delete-refusal"
+				>
 					<input type="hidden" name="app" />
 					<input
 						class="input"
@@ -345,6 +351,7 @@ export function AppDeleteDialog({ language }: { language: Language }) {
 						autocomplete="off"
 						required
 					/>
+					<p id="app-delete-refusal" class="text-sm text-destructive" role="alert" hidden />
 				</form>
 			</section>
 			<footer>

@@ -193,7 +193,7 @@ test("a person shares what the assistant makes for them from Settings, off by de
 		// Every page has the card's slot in You, which asks for it once seen.
 		assert.match(
 			await (await get(zoe, "/")).text(),
-			/<div id="settings-apps" hx-get="\/settings\/apps" hx-trigger="intersect once" hx-swap="outerHTML"><\/div>/,
+			/<div id="settings-apps" hx-get="\/settings\/apps" hx-trigger="intersect" hx-swap="outerHTML"><\/div>/,
 		);
 		const card = await (await get(zoe, "/settings/apps")).text();
 		assert.match(

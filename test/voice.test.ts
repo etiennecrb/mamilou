@@ -454,9 +454,10 @@ test("each route answers its refusals in the page's language, and without its se
 		const say = (key: Parameters<typeof t>[1], language: "en" | "fr" = "en") => t(language, key);
 		const expect = async (response: Response, status: number, body: string) => {
 			assert.equal(response.status, status, body);
+			assert.equal(response.headers.get("app-reason"), "1", "marked as the app's own words, for the page to show");
 			assert.equal(await response.text(), body);
 		};
-		await expect(await postRecording(app, { htmx: false }), 400, "Bad request");
+		assert.equal((await postRecording(app, { htmx: false })).status, 400);
 		await expect(await postRecording(app, { type: "video/webm" }), 415, say("voiceNotAudio"));
 		await expect(await postRecording(app, { type: "text/plain", language: "fr" }), 415, say("voiceNotAudio", "fr"));
 		await expect(await postRecording(app, { body: new Uint8Array() }), 400, say("voiceEmpty"));

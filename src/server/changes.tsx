@@ -1,10 +1,11 @@
-// What a change to a note, a library, a project or a routine answers with: what it came from, drawn again, saying why
-// when it could not be made.
+// What a change to a note, a library, a project or a routine answers with: what it came from, drawn again, or why it
+// could not be made.
 
 import { LibraryError } from "../extensions/library/library.ts";
 import type { NoteEdit } from "../extensions/notes/note-edit.ts";
 import type { Note } from "../extensions/notes/note-model.ts";
 import { NoteError } from "../extensions/notes/note-names.ts";
+import { projectNote } from "../extensions/notes/notes.ts";
 import { RoutineError } from "../extensions/routines/routine-rules.ts";
 import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
@@ -13,7 +14,7 @@ import type { BodyForm } from "../ui/note.tsx";
 import { refusalText } from "../ui/refusal-words.ts";
 import { documentsView, notesIndex, noteView, projectsView, projectView, routinesView } from "./contents.tsx";
 import { threadsResponse } from "./frame.tsx";
-import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn } from "./http.ts";
+import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn, sayWhy } from "./http.ts";
 
 /**
  * An edit form: where it stands in the page, in place of what it edits, and how it is drawn for a note, as it was typed
@@ -32,44 +33,54 @@ const REFUSALS = [
 ] as const;
 
 /** The content of the page a request comes from, the Notes page's by default; `undefined` once its project is gone. */
-async function contentOn(c: Context, error?: string): Promise<string | undefined> {
+async function contentOn(c: Context): Promise<string | undefined> {
 	const project = projectOn(c);
 	if (project !== undefined) {
-		return (await projectView(c, project, await me(c).list(languageOf(c)), error))?.main;
+		return (await projectView(c, project, await me(c).list(languageOf(c))))?.main;
 	}
 	switch (pathOn(c)) {
 		case "/library":
-			return (await documentsView(c, error)).main;
+			return (await documentsView(c)).main;
 		case "/projects":
-			return (await projectsView(c, await me(c).list(languageOf(c)), error)).main;
+			return (await projectsView(c, await me(c).list(languageOf(c)))).main;
 		case "/scheduled":
-			return (await routinesView(c, error)).main;
+			return (await routinesView(c)).main;
 		default:
-			return (await notesIndex(c, error)).main;
+			return (await notesIndex(c)).main;
 	}
 }
 
-/**
- * The answer to a change: the panel's note when it came from there, which closes once the note is deleted for good
- * (`note-gone`, app/panel.js); the sidebar's list, as it is, when it came from a row of it; otherwise the content of
- * the page it came from, the home page once its project is gone. With why it failed when it did, but in the list, which
- * has no place to say it.
- */
-export async function changeResponse(c: Context, error?: string) {
+/** The part of the page a change came from: the sidebar's list, a row of it; the panel's note; or the page's content. */
+function placeOf(c: Context): "threads" | "note-panel" | "page" {
 	const target = c.req.header("hx-target");
-	if (target === "threads") {
+	return target === "threads" || target === "note-panel" ? target : "page";
+}
+
+/** Sends the reader home from the page of a project that is gone, which it says as it goes (`page-gone`). */
+function leavePage(c: Context) {
+	c.header("HX-Trigger", "page-gone");
+	return goTo(c, "/");
+}
+
+/**
+ * The answer to a change that was made: what it came from, as it is now. The panel closes once its note is deleted for
+ * good (`note-gone`, app/panel.js), and a page whose project is gone is left (`leavePage`).
+ */
+export async function changeResponse(c: Context) {
+	const place = placeOf(c);
+	if (place === "threads") {
 		return threadsResponse(c);
 	}
-	if (target === "note-panel") {
-		const view = await noteView(c, numberParam(c, "id"), error);
+	if (place === "note-panel") {
+		const view = await noteView(c, numberParam(c, "id"));
 		if (view === undefined) {
 			c.header("HX-Trigger", "note-gone");
 			return c.body(null, 204);
 		}
 		return c.html(view);
 	}
-	const main = await contentOn(c, error);
-	return main === undefined ? goTo(c, "/") : c.html(main);
+	const main = await contentOn(c);
+	return main === undefined ? leavePage(c) : c.html(main);
 }
 
 /** Why a change was refused, as its page says it; an error that is no refusal is thrown on. */
@@ -83,12 +94,19 @@ export function refusalOf(c: Context, error: unknown): string {
 	throw error;
 }
 
-/** Make a change, and answer with what it came from, saying why when it is refused. */
+/**
+ * Make a change, and answer with what it came from. Refused, the answer is why, never the page's content with it: the
+ * page's stream would draw the content again a moment later, without it. On the page of a project that is gone, that is
+ * why, and the page is left as it is after a change that was made.
+ */
 export async function changed(c: Context, change: () => Promise<unknown>) {
 	try {
 		await change();
 	} catch (error) {
-		return changeResponse(c, refusalOf(c, error));
+		const why = refusalOf(c, error);
+		const project = placeOf(c) === "page" ? projectOn(c) : undefined;
+		const gone = project !== undefined && projectNote(await me(c).notes.read(), project) === undefined;
+		return gone ? leavePage(c) : sayWhy(c, why, 409);
 	}
 	return changeResponse(c);
 }
@@ -118,7 +136,8 @@ export async function noteForm(c: Context, form: NoteForm) {
 
 /**
  * Save an edit form: apply the edit its fields ask for (`editOf`) to the note the route names. Refused, the answer is
- * the form as it was typed, saying why, in place of the one that sent it, so nothing typed is lost.
+ * the form as it was typed, saying why, in place of the one that sent it, or, once there is no such form, only why: the
+ * one that sent it stays. So nothing typed is lost.
  */
 export async function saveForm(c: Context, form: NoteForm, editOf: (typed: Typed) => Omit<NoteEdit, "note">) {
 	const id = numberParam(c, "id");
@@ -137,7 +156,7 @@ export async function saveForm(c: Context, form: NoteForm, editOf: (typed: Typed
 		const error = refusalOf(c, refusal);
 		const again = await drawForm(c, form, { typed, error });
 		if (again === undefined) {
-			return changeResponse(c, error);
+			return sayWhy(c, error, 409);
 		}
 		c.header("HX-Retarget", form.region);
 		c.header("HX-Reswap", "outerHTML");

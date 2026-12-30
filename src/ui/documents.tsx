@@ -6,7 +6,6 @@
 import type { LibraryData } from "../extensions/library/library.ts";
 import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
-import { ErrorAlert } from "./form.tsx";
 import { FolderIcon, UsersIcon } from "./icons.tsx";
 import { LibrarySection } from "./library.tsx";
 
@@ -29,22 +28,18 @@ export function DocumentsView({
 	projects,
 	language,
 	timeZone,
-	error,
 }: {
 	/** The family's library, by its note: Family. */
 	family?: { note: number; data: LibraryData };
 	projects: readonly ProjectDocuments[];
 	language: Language;
 	timeZone: string;
-	/** Why the last change could not be made. */
-	error?: string;
 }) {
 	const shown = projects
 		.filter((project) => project.data.files.length > 0)
 		.sort((a, b) => Number(a.archived) - Number(b.archived) || latest(b.data) - latest(a.data));
 	return (
 		<div class="notes">
-			<ErrorAlert error={error} />
 			{family !== undefined && (
 				<LibrarySection
 					note={family.note}

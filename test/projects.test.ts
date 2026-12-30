@@ -371,14 +371,18 @@ test("a change to a project deleted meanwhile from another page answers with wha
 
 		const fromPage = await app.fetch(post(`/projects/${id}/archive`, {}, `/projects/${id}`));
 		assert.equal(fromPage.headers.get("hx-redirect"), "/", "its page is no more");
-		const fromTile = await app.fetch(post(`/projects/${id}/archive`, {}, "/projects"));
-		assert.match(await fromTile.text(), /This project is no longer there/);
-		const fromRow = await app.fetch(post(`/projects/${id}/archive`, {}, "/", "threads"));
-		assert.equal(fromRow.status, 200);
-		assert.match(await fromRow.text(), /^<div class="thread-list/);
+		assert.equal(fromPage.headers.get("hx-trigger"), "page-gone", "which the reader is told");
+		// From its tile, or its row in the sidebar's list, even on its own page: the answer is why alone.
+		for (const [from, target] of [["/projects"], ["/", "threads"], [`/projects/${id}`, "threads"]] as const) {
+			const refused = await app.fetch(post(`/projects/${id}/archive`, {}, from, target));
+			assert.deepEqual(
+				[refused.status, refused.headers.get("app-reason"), await refused.text()],
+				[409, "1", "Couldn't save this change. This project is no longer there."],
+			);
+		}
 
 		const again = await app.fetch(post(`/projects/${id}/delete`, { note: "keep" }, `/projects/${id}`, "threads"));
-		assert.equal(again.headers.get("hx-redirect"), "/");
+		assert.deepEqual([again.headers.get("hx-redirect"), again.headers.get("hx-trigger")], ["/", null]);
 		const elsewhere = await app.fetch(post(`/projects/${id}/delete`, { note: "trash" }, "/projects", "threads"));
 		assert.match(await elsewhere.text(), /^<div class="thread-list/);
 		assert.equal(

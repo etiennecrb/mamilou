@@ -18,7 +18,7 @@ import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-for
 import { modeText, waysText } from "./connector-words.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
-import { ErrorAlert, Field, Switch } from "./form.tsx";
+import { Field, Switch } from "./form.tsx";
 import { ConnectorIcon, PlugIcon, RotateCcwIcon, TrashIcon } from "./icons.tsx";
 import { ActionsMenu } from "./menu.tsx";
 import { toolLabel } from "./tool-name.ts";
@@ -341,18 +341,15 @@ export function ConnectorsView({
 	page,
 	labels,
 	language,
-	error,
 	add,
 }: {
 	page: ModesPage;
 	labels?: ToolLabels;
 	language: Language;
-	error?: string;
 	add?: { values: AddValues; error: string };
 }) {
 	return (
 		<div class="notes">
-			<ErrorAlert error={error} />
 			<p class="text-sm text-muted-foreground">{t(language, "catalogDefaults")}</p>
 			{!page.sealing && <p class="text-xs text-muted-foreground">{t(language, "catalogNoSealing")}</p>}
 			<section class="note-section" aria-labelledby="connectors-built-in">

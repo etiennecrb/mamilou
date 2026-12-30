@@ -4,7 +4,7 @@
 // to the share sheet instead of a download, which iOS opens only right after a tap: the file is fetched as the viewer
 // opens, and its button turns on once it is ready. The panel's own viewer offers its file the same way (`offerFile`).
 import { standalone } from "./browser.js";
-import { answered, fetchFailed } from "./connection.js";
+import { answered, fetchFailed, sayFailure } from "./connection.js";
 import { closeDialog, openDialog } from "./dialogs.js";
 import { request } from "./requests.js";
 
@@ -72,6 +72,7 @@ document.addEventListener("click", async (event) => {
 		// Closing the share sheet without picking anything is not an error.
 		if (error?.name !== "AbortError") {
 			console.error("share failed", error);
+			sayFailure("share");
 		}
 	}
 });
@@ -89,6 +90,8 @@ function showInViewer(link, image) {
 	picture.hidden = !image;
 	picture.src = image ? link.href : "";
 	picture.alt = title;
+	const failed = viewer.querySelector("[data-viewer-failed]");
+	failed.hidden = true;
 	viewer.querySelector("[data-viewer-name]").textContent = image ? title : "";
 	viewer.querySelector("[data-viewer-file]").hidden = image;
 	viewer.querySelector("[data-viewer-file-name]").textContent = name;
@@ -107,9 +110,26 @@ function showInViewer(link, image) {
 		const target = viewerIndex + Number(button.dataset.viewerStep);
 		button.hidden = !browsing || target < 0 || target >= viewerGallery.length;
 	}
-	offerFile(viewer, link.href, name);
+	const offered = offerFile(viewer, link.href, name);
+	offered?.catch(() => {
+		// The picture says it itself (below); a file has only its button, which stays off.
+		if (!image && viewer.querySelector("[data-viewer-share]").file === offered) {
+			failed.hidden = false;
+		}
+	});
 	viewer.setAttribute("aria-label", title);
 }
+
+// A picture that does not come says so in its place: a browser would show nothing at all, on black. Closed, the viewer
+// has none to wait for.
+imageViewer()
+	?.querySelector("[data-viewer-image]")
+	.addEventListener("error", ({ target: picture }) => {
+		if (picture.getAttribute("src") !== "") {
+			picture.hidden = true;
+			imageViewer().querySelector("[data-viewer-failed]").hidden = false;
+		}
+	});
 
 /**
  * Opens `link`'s picture in the viewer, or its file in the pinned app; says whether it did. Outside that app, a file
@@ -137,12 +157,13 @@ function stepViewer(by) {
 	}
 }
 
-// A tap anywhere but on the picture, the bar or the arrows closes the image viewer, as the system's own viewers do.
+// A tap anywhere but on the picture, the bar, the arrows or a notice closes the image viewer, as the system's own viewers
+// do.
 imageViewer()?.addEventListener("click", (event) => {
 	const step = event.target.closest?.("[data-viewer-step]");
 	if (step) {
 		stepViewer(Number(step.dataset.viewerStep));
-	} else if (!event.target.closest?.(".image-viewer-bar, [data-viewer-image], [data-viewer-file]")) {
+	} else if (!event.target.closest?.(".image-viewer-bar, [data-viewer-image], [data-viewer-file], .toaster")) {
 		closeDialog(imageViewer());
 	}
 });

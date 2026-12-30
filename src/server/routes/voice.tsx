@@ -3,7 +3,7 @@ import { noticeKey } from "../../extensions/conversations/steps.ts";
 import type { Limit } from "../../extensions/usage/usage-limits.ts";
 import { type MessageKey, t } from "../../i18n.ts";
 import { audioType, type VoiceAnswer } from "../../shared/voice.ts";
-import { type Context, type Env, languageOf, me, openOn, TRANSCRIBE_PATH } from "../http.ts";
+import { type Context, type Env, languageOf, me, openOn, sayWhy, TRANSCRIBE_PATH } from "../http.ts";
 
 /**
  * Longest text the cloud voice reads in one request, in characters (code points): the page sends an answer in pieces
@@ -37,9 +37,9 @@ function answered<T>(
 			return done(answer.value);
 		case "refused":
 			c.header("Limit-Reached", answer.limit);
-			return c.text(t(languageOf(c), noticeKey(answer.limit, answer.owner)), 409);
+			return sayWhy(c, t(languageOf(c), noticeKey(answer.limit, answer.owner)), 409);
 		case "failed":
-			return c.text(t(languageOf(c), failed), 424);
+			return sayWhy(c, t(languageOf(c), failed), 424);
 	}
 }
 
@@ -54,15 +54,15 @@ export function voiceRoutes(app: Hono<Env>): void {
 		const language = languageOf(c);
 		const { transcribe } = me(c);
 		if (transcribe === undefined) {
-			return c.text(t(language, "voiceOff"), 404);
+			return sayWhy(c, t(language, "voiceOff"), 404);
 		}
 		const type = audioType(c.req.header("content-type"));
 		if (type === undefined) {
-			return c.text(t(language, "voiceNotAudio"), 415);
+			return sayWhy(c, t(language, "voiceNotAudio"), 415);
 		}
 		const bytes = new Uint8Array(await c.req.arrayBuffer());
 		if (bytes.length === 0) {
-			return c.text(t(language, "voiceEmpty"), 400);
+			return sayWhy(c, t(language, "voiceEmpty"), 400);
 		}
 		const seconds = secondsOf(c.req.header("x-recording-seconds"));
 		const answer = await transcribe({ bytes, type, ...(seconds === undefined ? {} : { seconds }) }, openOn(c));
@@ -74,15 +74,15 @@ export function voiceRoutes(app: Hono<Env>): void {
 		const language = languageOf(c);
 		const { speak } = me(c);
 		if (speak === undefined) {
-			return c.text(t(language, "voiceOff"), 404);
+			return sayWhy(c, t(language, "voiceOff"), 404);
 		}
 		const body: unknown = await c.req.json().catch(() => undefined);
 		const text = (body as { text?: unknown } | undefined)?.text;
 		if (typeof text !== "string" || text.trim() === "") {
-			return c.text(t(language, "voiceSpeakEmpty"), 400);
+			return sayWhy(c, t(language, "voiceSpeakEmpty"), 400);
 		}
 		if ([...text].length > SPEECH_MAX) {
-			return c.text(t(language, "voiceSpeakTooLong"), 413);
+			return sayWhy(c, t(language, "voiceSpeakTooLong"), 413);
 		}
 		const answer = await speak(text, openOn(c));
 		return answered(c, answer, "voiceSpeakFailed", (audio) => c.body(audio, 200, { "Content-Type": "audio/mpeg" }));
