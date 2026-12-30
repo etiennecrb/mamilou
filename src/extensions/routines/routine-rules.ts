@@ -3,6 +3,7 @@
 // Times are the family's local time (`TZ`). A time the clocks skip, at the change to summer time, runs at the first
 // one that exists after it; a time they repeat runs once, at its first occurrence.
 
+import { Refusal } from "../../shared/refusal.ts";
 import { DAY_MS, dayMs, instantOfWall, isoDay, localDay, offsetAt } from "../../shared/zone.ts";
 
 /** The days of the week, Monday first, as the model and the forms name them; a rule keeps their number, 1 to 7. */
@@ -25,8 +26,25 @@ export type Rule =
 
 export const REPEATS = ["once", "daily", "weekly", "monthly"] as const;
 
+/** Why a routine a page's form or button asks for cannot be. */
+export type RoutineProblem =
+	| "routineGone"
+	| "routineArchived"
+	| "routineRunning"
+	| "routineNotFamilys"
+	| "routineBadDay"
+	| "routineDaysBackwards"
+	| "routineBadTime"
+	| "routineNoWeekday"
+	| "routineBadMonthDay"
+	| "routineNoPrompt"
+	| "routinePromptLong"
+	| "routineNever"
+	| "nameMissing"
+	| "projectGone";
+
 /** The model's mistake in a proposal, or a form's: an error result it can correct, or the reason the page shows. */
-export class RoutineError extends Error {}
+export class RoutineError extends Refusal<RoutineProblem> {}
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -125,14 +143,14 @@ function spanOf(fields: RuleFields): Span {
 	const day = (value: string | undefined, what: string) => {
 		const text = value?.trim() ?? "";
 		if (text !== "" && dayMs(text) === undefined) {
-			throw new RoutineError(`The ${what} "${value}" is not a day: give it as YYYY-MM-DD.`);
+			throw new RoutineError(`The ${what} "${value}" is not a day: give it as YYYY-MM-DD.`, "routineBadDay");
 		}
 		return text === "" ? undefined : text;
 	};
 	const from = day(fields.from, "first day");
 	const until = day(fields.until, "last day");
 	if (from !== undefined && until !== undefined && until < from) {
-		throw new RoutineError(`The last day (${until}) is before the first (${from}).`);
+		throw new RoutineError(`The last day (${until}) is before the first (${from}).`, "routineDaysBackwards");
 	}
 	return { ...(from === undefined ? {} : { from }), ...(until === undefined ? {} : { until }) };
 }
@@ -141,13 +159,16 @@ function spanOf(fields: RuleFields): Span {
 export function ruleOf(fields: RuleFields): Rule {
 	const time = fields.time?.trim() ?? "";
 	if (!TIME.test(time)) {
-		throw new RoutineError(`"${fields.time ?? ""}" is not a time: give the family's local time as HH:MM.`);
+		throw new RoutineError(
+			`"${fields.time ?? ""}" is not a time: give the family's local time as HH:MM.`,
+			"routineBadTime",
+		);
 	}
 	switch (fields.repeat) {
 		case "once": {
 			const date = fields.date?.trim() ?? "";
 			if (dayMs(date) === undefined) {
-				throw new RoutineError(`"${fields.date ?? ""}" is not a day: give it as YYYY-MM-DD.`);
+				throw new RoutineError(`"${fields.date ?? ""}" is not a day: give it as YYYY-MM-DD.`, "routineBadDay");
 			}
 			return { repeat: "once", date, time };
 		}
@@ -158,14 +179,14 @@ export function ruleOf(fields: RuleFields): Rule {
 				...new Set((fields.days ?? []).map((day) => WEEKDAYS.indexOf(day.trim().toLowerCase() as Weekday) + 1)),
 			];
 			if (days.length === 0 || days.includes(0)) {
-				throw new RoutineError(`Give the days of the week among ${WEEKDAYS.join(", ")}.`);
+				throw new RoutineError(`Give the days of the week among ${WEEKDAYS.join(", ")}.`, "routineNoWeekday");
 			}
 			return { repeat: "weekly", days: days.sort((a, b) => a - b), time, ...spanOf(fields) };
 		}
 		case "monthly": {
 			const day = fields.day === "last" ? "last" : Number(fields.day);
 			if (day !== "last" && !(Number.isInteger(day) && day >= 1 && day <= 28)) {
-				throw new RoutineError(`A day of the month is 1 to 28, or "last".`);
+				throw new RoutineError(`A day of the month is 1 to 28, or "last".`, "routineBadMonthDay");
 			}
 			return { repeat: "monthly", day, time, ...spanOf(fields) };
 		}

@@ -100,7 +100,7 @@ export function librarian(
 			/** Library `note`, which they read, or a LibraryError. */
 			async function theirs(note: number): Promise<number> {
 				if (!(await reads(note))) {
-					throw new LibraryError("There is no such library.");
+					throw new LibraryError("There is no such library.", "libraryGone");
 				}
 				return note;
 			}
@@ -116,7 +116,7 @@ export function librarian(
 					const id = await theirs(note);
 					const file = await needs.uploaded(named);
 					if (file === undefined) {
-						throw new LibraryError("the file is not stored any more: add it again.");
+						throw new LibraryError("the file is not stored any more: add it again.", "fileLost");
 					}
 					await harness.commit(
 						(tx) => writeLibrary(tx, id, (data) => addToLibrary(data, file, by(), "version", language).data),
@@ -138,7 +138,7 @@ export function librarian(
 					const id = await theirs(note);
 					const listed = await needs.fileIn(harness, person, conversation, { sha, name }, context);
 					if (listed === undefined) {
-						throw new LibraryError("The conversation has no such file.");
+						throw new LibraryError("The conversation has no such file.", "fileGone");
 					}
 					const file = { sha, name: cleanName(name), size: listed.size, type: listed.type };
 					await harness.commit(

@@ -244,7 +244,7 @@ test("a project is a page over its note, and a chat started in it belongs to it 
 		// Deleted with its note: the note goes to the trash.
 		const blank = await app.fetch(post("/projects", { title: "   ", summary: "" }));
 		assert.equal(blank.status, 409, "a name of spaces is no name");
-		assert.match(await blank.text(), /needs a title/);
+		assert.equal(await blank.text(), "Give it a name.");
 		const other = await app.fetch(post("/projects", { title: "Garden", summary: "" }));
 		const second = Number(/(\d+)$/.exec(other.headers.get("hx-redirect") ?? "")?.[1]);
 		await app.fetch(post(`/projects/${second}/delete`, { note: "trash" }, `/projects/${second}`));
@@ -372,7 +372,7 @@ test("a change to a project deleted meanwhile from another page answers with wha
 		const fromPage = await app.fetch(post(`/projects/${id}/archive`, {}, `/projects/${id}`));
 		assert.equal(fromPage.headers.get("hx-redirect"), "/", "its page is no more");
 		const fromTile = await app.fetch(post(`/projects/${id}/archive`, {}, "/projects"));
-		assert.match(await fromTile.text(), /There is no such project/);
+		assert.match(await fromTile.text(), /This project is no longer there/);
 		const fromRow = await app.fetch(post(`/projects/${id}/archive`, {}, "/", "threads"));
 		assert.equal(fromRow.status, 200);
 		assert.match(await fromRow.text(), /^<div class="thread-list/);

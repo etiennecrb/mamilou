@@ -228,6 +228,9 @@ async function checkLinks(tx: Tx, before: Note | undefined, after: Note, by: Sou
 		if (!(await hasPage(tx, id as ConversationId))) {
 			throw new NoteError(
 				`There is no conversation /c/${id}: link only a conversation a note_edit result gave you, or one the note already links.`,
+				"noteLinkGone",
+				// Its path, not a count.
+				{ page: `/c/${id}` },
 			);
 		}
 	}
@@ -279,16 +282,23 @@ async function restoreWhere(
 	// Only a version the audience could read: one saved while the note was another person's stays theirs.
 	const stored = history.versions.find((version) => match(version) && reaches(audience, version.note.owner));
 	if (current === undefined || stored === undefined) {
-		throw new NoteError("There is no such version.");
+		throw new NoteError("There is no such version.", "versionGone");
 	}
 	// The rules of an edit hold for what is put back: a note in the trash takes nothing, and no note grows past its size.
 	if (current.state === "trashed") {
-		throw new NoteError(`${current.title} is in the trash: restore it before putting back one of its versions.`);
+		throw new NoteError(
+			`${current.title} is in the trash: restore it before putting back one of its versions.`,
+			"noteInTrash",
+		);
 	}
 	const version = plain(stored);
 	const limit = current.special === undefined ? NOTE_BODY_MAX : SPECIAL_LIMITS[current.special];
 	if (version.note.body.length > limit) {
-		throw new NoteError(`That version of ${current.title} is over its ${limit} characters: it cannot be put back.`);
+		throw new NoteError(
+			`That version of ${current.title} is over its ${limit} characters: it cannot be put back.`,
+			"noteLong",
+			{ count: version.note.body.length, max: limit },
+		);
 	}
 	// Its names are those it has now, and those the audience's notes leave free, as an edit's are.
 	const seen = notesFor(before, audience);
@@ -313,10 +323,10 @@ async function restoreWhere(
 async function noteOfChip(tx: Tx, id: number, seen: number, doing: string, audience: Audience): Promise<Note> {
 	const current = notesFor(await tx.doc(Notes), audience).notes.find((note) => note.id === id);
 	if (current === undefined) {
-		throw new NoteError("There is no such note.");
+		throw new NoteError("There is no such note.", "noteGone");
 	}
 	if (current.revision !== seen) {
-		throw new NoteError(`${current.title} changed meanwhile: look at it again before ${doing}.`);
+		throw new NoteError(`${current.title} changed meanwhile: look at it again before ${doing}.`, "noteNewer");
 	}
 	return current;
 }
@@ -346,6 +356,7 @@ export async function undoEdit(
 		if (!redo && givenSince(current, kept, edit.after)) {
 			throw new NoteError(
 				`${current.title} was given to the family since: undoing its start would take it from everyone. Move it to the trash on its page if it should go.`,
+				"noteGiven",
 			);
 		}
 		return (await editNotes(tx, { note: `#${id}`, state: redo ? "active" : "trashed" }, by, audience, noLink)).note;
@@ -366,15 +377,16 @@ export async function undoEdit(
 export async function shareFromChip(tx: Tx, id: number, seen: number, by: Source, audience: Audience): Promise<Note> {
 	const current = await noteOfChip(tx, id, seen, "giving it to the family", audience);
 	if (current.owner === undefined) {
-		throw new NoteError(`${current.title} is the family's already.`);
+		throw new NoteError(`${current.title} is the family's already.`, "noteGivenAlready");
 	}
 	if (current.project === true) {
 		throw new NoteError(
 			`${current.title} is a project: it is given to the family from its menu, with its conversations.`,
+			"noteIsProject",
 		);
 	}
 	if (current.state === "trashed") {
-		throw new NoteError(`${current.title} is in the trash: restore it before giving it to the family.`);
+		throw new NoteError(`${current.title} is in the trash: restore it before giving it to the family.`, "noteInTrash");
 	}
 	return (await editNotes(tx, { note: `#${id}`, family: true }, by, audience, noLink)).note;
 }

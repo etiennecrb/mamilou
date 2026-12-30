@@ -371,10 +371,13 @@ export function cleanRoutineTitle(title: string): string {
 export function cleanPrompt(prompt: string): string {
 	const text = visible(prompt).trim();
 	if (text === "") {
-		throw new RoutineError("A schedule needs a prompt: what the assistant does at each run.");
+		throw new RoutineError("A schedule needs a prompt: what the assistant does at each run.", "routineNoPrompt");
 	}
 	if (text.length > PROMPT_MAX) {
-		throw new RoutineError(`A schedule's prompt is at most ${PROMPT_MAX} characters.`);
+		throw new RoutineError(`A schedule's prompt is at most ${PROMPT_MAX} characters.`, "routinePromptLong", {
+			max: PROMPT_MAX,
+			count: text.length,
+		});
 	}
 	return text;
 }
@@ -401,10 +404,10 @@ export type RoutineFields = {
 export function checkedFields(fields: RoutineFields, now: number, timeZone: string): RoutineFields {
 	const title = cleanRoutineTitle(fields.title);
 	if (title === "") {
-		throw new RoutineError("A schedule needs a name.");
+		throw new RoutineError("A schedule needs a name.", "nameMissing");
 	}
 	if (nextDue(fields.rule, now, timeZone) === undefined) {
-		throw new RoutineError("That time has passed.");
+		throw new RoutineError("That time has passed.", "routineNever");
 	}
 	return { ...fields, title, prompt: cleanPrompt(fields.prompt) };
 }

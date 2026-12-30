@@ -1364,7 +1364,7 @@ test("the card's decision and the page's changes go through their routes, a refu
 		const refused = await app.fetch(post(`/scheduled/${id}`, { ...fields, days: [] }));
 		assert.equal(refused.headers.get("hx-retarget"), null);
 		const refusedForm = await refused.text();
-		assert.match(refusedForm, /Couldn’t do that: Give the days of the week/);
+		assert.match(refusedForm, /That couldn&#39;t be done\. Pick at least one day of the week\./);
 		// Refused for its times, the form comes back with what was typed in the rest.
 		assert.match(refusedForm, /value="Routes"/);
 		const saved = await app.fetch(post(`/scheduled/${id}`, { ...fields, days: ["sat", "sun"] }));
@@ -1386,11 +1386,11 @@ test("the card's decision and the page's changes go through their routes, a refu
 		await until(async () => (await runsOf(agent, id ?? 0))[0]?.state === "answered", "the run");
 		assert.equal((await app.fetch(post(`/scheduled/${id}/delete`))).status, 200);
 		assert.equal(await itemOf(agent, id ?? 0), undefined);
-		assert.match(await (await app.fetch(post("/scheduled/9999/pause"))).text(), /There is no such schedule/);
+		assert.match(await (await app.fetch(post("/scheduled/9999/pause"))).text(), /This scheduled task is no longer/);
 		// Deleted from another page while its form was open, a save has no form to come back to: the page says why.
 		const late = await app.fetch(post(`/scheduled/${id}`, { ...fields, days: ["sat"] }));
 		assert.equal(late.headers.get("hx-retarget"), "#notes-main");
-		assert.match(await late.text(), /There is no such schedule/);
+		assert.match(await late.text(), /This scheduled task is no longer there/);
 		// On the page of a project deleted meanwhile, there is no page left to answer with.
 		const homeless = await app.fetch(post(`/scheduled/${id}/pause`, {}, "/projects/9999"));
 		assert.equal(homeless.headers.get("hx-redirect"), "/");

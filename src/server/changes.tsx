@@ -6,10 +6,11 @@ import type { NoteEdit } from "../extensions/notes/note-edit.ts";
 import type { Note } from "../extensions/notes/note-model.ts";
 import { NoteError } from "../extensions/notes/note-names.ts";
 import { RoutineError } from "../extensions/routines/routine-rules.ts";
-import { type MessageKey, t } from "../i18n.ts";
+import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { type RefusedSave, WAS } from "../ui/form.tsx";
 import type { BodyForm } from "../ui/note.tsx";
+import { refusalText } from "../ui/refusal-words.ts";
 import { documentsView, notesIndex, noteView, projectsView, projectView, routinesView } from "./contents.tsx";
 import { threadsResponse } from "./frame.tsx";
 import { type Context, goTo, languageOf, me, numberParam, pathOn, projectOn } from "./http.ts";
@@ -23,12 +24,12 @@ export type NoteForm = {
 	draw: (note: Note, language: Language, refused?: RefusedSave) => ReturnType<typeof BodyForm> | undefined;
 };
 
-/** The refusals said on the page, each with its sentence; any other error is thrown on. */
-const REFUSALS: readonly [new (...args: never[]) => Error, MessageKey][] = [
+/** The refusals a page says, each with the sentence that opens it; any other error is thrown on. */
+const REFUSALS = [
 	[NoteError, "noteSaveFailed"],
 	[LibraryError, "librarySaveFailed"],
 	[RoutineError, "routineFailed"],
-];
+] as const;
 
 /** The content of the page a request comes from, the Notes page's by default; `undefined` once its project is gone. */
 async function contentOn(c: Context, error?: string): Promise<string | undefined> {
@@ -73,11 +74,13 @@ export async function changeResponse(c: Context, error?: string) {
 
 /** Why a change was refused, as its page says it; an error that is no refusal is thrown on. */
 export function refusalOf(c: Context, error: unknown): string {
-	const key = REFUSALS.find(([kind]) => error instanceof kind)?.[1];
-	if (key === undefined) {
-		throw error;
+	const language = languageOf(c);
+	for (const [kind, key] of REFUSALS) {
+		if (error instanceof kind) {
+			return t(language, key, { reason: refusalText(language, error) });
+		}
 	}
-	return t(languageOf(c), key, { reason: (error as Error).message });
+	throw error;
 }
 
 /** Make a change, and answer with what it came from, saying why when it is refused. */

@@ -131,7 +131,7 @@ export function forkings(deps: ForkDeps) {
 	 */
 	async function versionOf(conversation: Conversation, entry: EntryId, person: string, text?: string) {
 		if (await busy(conversation.id)) {
-			throw new ForkError(`conversation ${conversation.id} is busy`);
+			throw new ForkError(`conversation ${conversation.id} is busy`, "forkBusy");
 		}
 		const found = await entryOf(conversation, entry, context);
 		if (found?.kind !== MESSAGE) {
@@ -145,7 +145,7 @@ export function forkings(deps: ForkDeps) {
 		const files = data.files.filter((file) => !removed.has(removedKey(file)));
 		const said = text ?? data.text;
 		if (said.trim() === "" && files.length === 0) {
-			throw new ForkError(`message ${entry} would say nothing`);
+			throw new ForkError(`message ${entry} would say nothing`, "forkEmpty");
 		}
 		return { said, files };
 	}
@@ -153,7 +153,7 @@ export function forkings(deps: ForkDeps) {
 	/** Refuses asking `person`'s message `entry` of `conversation` again unless `retryable` offers it. */
 	async function askable(conversation: Conversation, entry: EntryId, person: string): Promise<void> {
 		if ((await retryable(conversation, person)) !== entry) {
-			throw new ForkError(`message ${entry} of conversation ${conversation.id} cannot be asked again`);
+			throw new ForkError(`message ${entry} of conversation ${conversation.id} cannot be asked again`, "forkTooLate");
 		}
 	}
 
@@ -219,7 +219,7 @@ export function forkings(deps: ForkDeps) {
 		 */
 		async branch(conversation: Conversation, entry: EntryId): Promise<ConversationId> {
 			if (await busy(conversation.id)) {
-				throw new ForkError(`conversation ${conversation.id} is busy`);
+				throw new ForkError(`conversation ${conversation.id} is busy`, "forkBusy");
 			}
 			const at = await branchPoint(conversation, entry);
 			return forkIn(conversation.id, at, { kind: "branch", request: `branch:${conversation.id}:${entry}` });

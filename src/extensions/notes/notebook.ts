@@ -80,7 +80,7 @@ export function notebook(deps: NotebookDeps) {
 					 */
 					async archive(id: number, archived: boolean): Promise<void> {
 						if (projectNote(await visibleNotes(), id) === undefined) {
-							throw new NoteError("There is no such project.");
+							throw new NoteError("There is no such project.", "projectGone");
 						}
 						await harness.commit(
 							(tx) =>

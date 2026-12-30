@@ -2,6 +2,7 @@
 // may fork there, and why a fork was refused. No configuration is reached from here.
 
 import type { ConversationId, ConversationView } from "@earendil-works/pi-durable";
+import { Refusal } from "../../shared/refusal.ts";
 
 /**
  * Where a message stands among the versions of a thread that differ from it on: the `index`th of `count`, counted from
@@ -27,5 +28,8 @@ export type ForkMarks = {
 /** A conversation's view as its page draws it: the whole transcript (`wholeView`), and what the reader may fork. */
 export type PageView = ConversationView & { forks?: ForkMarks };
 
-/** A fork refused, with the reason to show: a run under way, or an entry that is not one to fork at. */
-export class ForkError extends Error {}
+/** Why a fork a page offers cannot be made. */
+export type ForkProblem = "forkBusy" | "forkEmpty" | "forkTooLate";
+
+/** A fork refused, and why: a run under way, or an entry that is not one to fork at. */
+export class ForkError extends Refusal<ForkProblem> {}
