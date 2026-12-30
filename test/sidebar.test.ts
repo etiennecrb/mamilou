@@ -39,7 +39,11 @@ test("the sidebar lists conversations and marks the active one", async () => {
 	// The pages are rows under the search, before the list; Settings is at the foot, past a border, and the header has
 	// only the button that hides the sidebar.
 	assert.match(out, /<\/header><section class="scrollbar gap-0"><ul class="sidebar-pages"><li><a href="\/notes">/);
-	assert.match(out, /Mamilou<\/span><button class="btn ms-auto"[^>]*data-sidebar-toggle/);
+	assert.match(
+		out,
+		/Mamilou<\/span><button class="btn ms-auto"[^>]*data-sidebar-toggle="true" data-keep-mobile-sidebar-open="true"/,
+		"only the page's toggle closes a phone's sidebar, or it would open again",
+	);
 	assert.match(
 		out,
 		/<footer class="[^"]*border-t[^"]*"><button id="person" class="person" type="button" data-dialog-open="settings-dialog"/,
