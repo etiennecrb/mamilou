@@ -391,7 +391,7 @@ test("the owner types a client ID for an outside Cliquet whose provider register
 		const waiting = await owned.propose(OWNER, { ...FORM, signIn: true });
 		assert.equal(
 			await problemOf(outside.signIn(OWNER, "owner", waiting)),
-			"signInRefused",
+			"notRegistered",
 			"without a client ID nobody can sign in: Mamilou cannot register one",
 		);
 		await owned.cancel(waiting);

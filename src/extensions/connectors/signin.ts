@@ -34,6 +34,7 @@ import {
 	type McpOAuthState,
 	type McpOAuthStateStore,
 	type OAuthClientInformationMixed,
+	OAuthRegistrationError,
 	parseWwwAuthenticate,
 } from "@earendil-works/pi-mcp/oauth";
 import { SignInHeldError } from "../../shared/mcp-auth.ts";
@@ -83,13 +84,20 @@ function keptState(
 	return opened === undefined ? undefined : (JSON.parse(opened) as McpOAuthState);
 }
 
+/** Whether `error` says that the server registers no client by itself: it has no way to, or it refused, for good. */
+function registersNone(error: unknown): boolean {
+	return error instanceof OAuthRegistrationError
+		? error.status < 500 && error.status !== 429
+		: error instanceof Error && error.message.includes("does not support dynamic client registration");
+}
+
 /** What pi-mcp's flow throws for a server that cannot sign in, as the refusal the page shows. */
 function refused(error: unknown, what: string): CatalogError {
 	if (error instanceof CatalogError) {
 		return error;
 	}
 	console.error(`${what} failed`, error);
-	return new CatalogError("signInRefused");
+	return new CatalogError(registersNone(error) ? "notRegistered" : "signInRefused");
 }
 
 /** The sign-ins of the connectors that take one. */

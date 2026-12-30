@@ -190,6 +190,7 @@ export type CatalogProblem =
 	| "noAppUrl"
 	| "notConnected"
 	| "notSignedIn"
+	| "notRegistered"
 	| "refused"
 	| "signInRefused"
 	| "keyRefused"
