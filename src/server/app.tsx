@@ -3,7 +3,7 @@
 
 import type { HttpBindings } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import { setCookie } from "hono/cookie";
@@ -27,15 +27,17 @@ import { OfflinePage } from "../ui/offline.tsx";
 import { PDFJS_FILES } from "../ui/panel.tsx";
 import { APP_MODULES } from "../ui/shell.tsx";
 import { ASSET_ROUTES, assetVersion, isAssetPath, PUBLIC_DIR } from "./assets.ts";
+import { bareFrameOf } from "./frame.tsx";
 import {
+	type Context,
 	type Env,
 	languageOf,
 	MAX_BODY,
+	pageResponse,
 	SCREEN_CALL_BODY,
 	SCREEN_CALL_PATH,
 	TRANSCRIBE_BODY,
 	TRANSCRIBE_PATH,
-	themeOf,
 	UPLOAD_PATH,
 } from "./http.ts";
 import { accessIdentity, headerIdentity, type Identify, localIdentity } from "./identity.ts";
@@ -210,14 +212,10 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
 	);
 	// What public/sw.js shows when a page cannot be loaded. It caches this page when it installs, and again when a
 	// page reports another language or theme than the one this header names.
-	app.get("/offline", async (c) => {
-		const language = languageOf(c);
-		const theme = themeOf(c);
-		const html = await (<OfflinePage language={language} theme={theme} assetVersion={assetVersion()} />).toString();
-		return c.html(`<!doctype html>${html}`, 200, {
-			"Cache-Control": "no-store",
-			"App-Preferences": `${language} ${theme}`,
-		});
+	app.get("/offline", (c) => {
+		const frame = bareFrameOf(c);
+		c.header("App-Preferences", `${frame.language} ${frame.theme}`);
+		return pageResponse(c, <OfflinePage {...frame} />);
 	});
 	app.get("/healthz", (c) => c.text("ok"));
 
@@ -295,7 +293,7 @@ export function createApp(agent: Agent, options: { identify?: Identify } = {}): 
  * it would say that she cannot be reached. Its sidebar's list is sent an element that asks for the draft page's stream
  * in turn, whose answer has the page load. To remove once no such page can still be open.
  */
-function reloadsOlder(c: Context<Env>): Response | undefined {
+function reloadsOlder(c: Context): Response | undefined {
 	if (c.req.method !== "GET" || !c.req.path.endsWith("/stream")) {
 		return undefined;
 	}
@@ -311,12 +309,12 @@ function reloadsOlder(c: Context<Env>): Response | undefined {
  * The app's error page for a person's own navigation to a page that is missing or failed; undefined for htmx's
  * requests, a file or anything else, which keep the plain status text and show it where they were made.
  */
-function errorPage(c: Context<Env>, status: 404 | 500): Promise<Response> | undefined {
+function errorPage(c: Context, status: 404 | 500): Promise<Response> | undefined {
 	return isNavigation(c) ? pageOf(c, status) : undefined;
 }
 
 /** Whether a request is a person's own navigation to a page, rather than htmx's, a script's or a file's. */
-function isNavigation(c: Context<Env>): boolean {
+function isNavigation(c: Context): boolean {
 	return (
 		c.req.method === "GET" &&
 		c.req.header("HX-Request") === undefined &&
@@ -325,15 +323,6 @@ function isNavigation(c: Context<Env>): boolean {
 }
 
 /** The app's error page for `status`; for 403, the one that tells `address` it is not in the family. */
-async function pageOf(c: Context<Env>, status: 403 | 404 | 500, address?: string): Promise<Response> {
-	const page = (
-		<ErrorPage
-			status={status}
-			address={address}
-			language={languageOf(c)}
-			theme={themeOf(c)}
-			assetVersion={assetVersion()}
-		/>
-	);
-	return c.html(`<!doctype html>${await page.toString()}`, status, { "Cache-Control": "no-store" });
+function pageOf(c: Context, status: 403 | 404 | 500, address?: string): Promise<Response> {
+	return pageResponse(c, <ErrorPage status={status} address={address} {...bareFrameOf(c)} />, status);
 }

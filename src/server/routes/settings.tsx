@@ -5,11 +5,12 @@ import { NAME_MAX } from "../../extensions/people/people.ts";
 import { t } from "../../i18n.ts";
 import { ADMINISTRATORS, ConnectorRow, OwnModeLine, ownModeText } from "../../ui/connector-settings.tsx";
 import { problemText } from "../../ui/connector-words.ts";
+import { SignInFailedPage } from "../../ui/error-page.tsx";
 import { AppsSettings, SettingsPicture } from "../../ui/settings.tsx";
 import { Person } from "../../ui/sidebar.tsx";
 import { fileResponse } from "../files.tsx";
-import { ownModesOf, viewerOf } from "../frame.tsx";
-import { type Context, type Env, field, goTo, languageOf, type Me, me } from "../http.ts";
+import { bareFrameOf, ownModesOf, viewerOf } from "../frame.tsx";
+import { type Context, type Env, field, goTo, languageOf, type Me, me, pageResponse } from "../http.ts";
 
 /**
  * The person's own settings: their name and picture, what the assistant makes for them, their connectors, the devices
@@ -106,14 +107,19 @@ export function settingsRoutes(app: Hono<Env>): void {
 	});
 
 	// Where their browser comes back from a server's sign-in, the redirect APP_URL names: what it gave is kept, and the
-	// owner's, made to read a server for its review, opens that review.
+	// owner's, made to read a server for its review, opens that review. One that did not complete gets a page that says
+	// why.
 	app.get("/settings/connectors/callback", async (c) => {
 		const state = c.req.query("state") ?? "";
 		const code = c.req.query("code") ?? "";
 		const iss = c.req.query("iss");
 		const language = languageOf(c);
+		const failed = (reason: string) => pageResponse(c, <SignInFailedPage reason={reason} {...bareFrameOf(c)} />, 400);
 		if (state === "" || code === "") {
-			return c.text(t(language, "signInFailed", { reason: c.req.query("error") ?? "no code" }), 400);
+			// OAuth's code for what went wrong, which says something to the owner alone.
+			const error = c.req.query("error") ?? "no code";
+			console.error("a connector's sign-in did not complete:", JSON.stringify(error.slice(0, 100)));
+			return failed(t(language, error === "access_denied" ? "signInDeclined" : "signInErred"));
 		}
 		try {
 			const { review } = await me(c).connectors.signedIn({ state, code, ...(iss === undefined ? {} : { iss }) });
@@ -121,7 +127,7 @@ export function settingsRoutes(app: Hono<Env>): void {
 			return c.redirect(review === undefined ? "/#settings" : `/connectors/reviews/${review}`);
 		} catch (error) {
 			if (error instanceof CatalogError) {
-				return c.text(t(language, "signInFailed", { reason: problemText(language, error.problem) }), 400);
+				return failed(problemText(language, error.problem));
 			}
 			throw error;
 		}

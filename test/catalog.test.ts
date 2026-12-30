@@ -513,12 +513,29 @@ test("only the owner reaches the connectors' page and its changes", async () => 
 	assert.match(await main.text(), /Add a connector/);
 });
 
-test("anyone's sign-in comes back to Settings, and one with no code is refused with the reason", async () => {
-	const answer = await createApp(fakeAgent("ann@family")).fetch(
-		new Request("http://localhost/settings/connectors/callback?state=s&error=access_denied"),
+test("a sign-in that did not complete comes back to a page that says why, with the way back to Settings", async (t) => {
+	const logged = t.mock.method(console, "error", () => {});
+	const back = async (query: string, language = "en") => {
+		const answer = await createApp(fakeAgent("ann@family")).fetch(
+			new Request(`http://localhost/settings/connectors/callback?${query}`, {
+				headers: { Cookie: `lang=${language}` },
+			}),
+		);
+		assert.deepEqual([answer.status, answer.headers.get("content-type")], [400, "text/html; charset=UTF-8"]);
+		return answer.text();
+	};
+	const declined = await back("state=s&error=access_denied");
+	assert.match(declined, /^<!doctype html>.*<h1[^>]*>The sign-in did not complete<\/h1>/);
+	assert.match(declined, /It was refused on the service&#39;s own page\. You can start again from Settings\./);
+	assert.match(declined, /<a class="btn" href="\/#settings">/);
+	const failed = await back("state=s&error=server_error&error_description=boom", "fr");
+	assert.match(failed, /La connexion n’a pas abouti<\/h1>.*Le service a répondu par une erreur\. Réessaie plus tard\./);
+	assert.doesNotMatch(failed + declined, /access_denied|server_error|boom/, "a server's code is for the log");
+	assert.match(await back("state=s"), /The service answered with an error/, "no code, and no reason either");
+	assert.deepEqual(
+		logged.mock.calls.map(({ arguments: [, code] }) => code),
+		['"access_denied"', '"server_error"', '"no code"'],
 	);
-	assert.equal(answer.status, 400);
-	assert.match(await answer.text(), /access_denied/);
 });
 
 test("the page names each connector, keeps the key out, and a review shows what the server says as text", async () => {

@@ -1,10 +1,12 @@
-// What every page is framed with: the sidebar's list, who the reader is, and their settings.
+// What every page is framed with: the sidebar's list, who the reader is, and their settings; and what one outside the
+// shell is drawn with.
 
 import { config } from "../config.ts";
 import { OwnModeError, type OwnToolMode } from "../extensions/approvals/modes.ts";
 import type { ConnectorSetting } from "../extensions/connectors/connector-model.ts";
 import type { ChatSummary } from "../extensions/conversations/chat-list.ts";
 import { nameOf, pictureOf } from "../extensions/people/people.ts";
+import type { BareFrame } from "../ui/bare-page.tsx";
 import type { Viewer } from "../ui/settings.tsx";
 import type { Frame } from "../ui/shell.tsx";
 import { ThreadList } from "../ui/sidebar.tsx";
@@ -75,6 +77,13 @@ export async function viewerOf(my: Me): Promise<Viewer> {
 	};
 }
 
+/** What a page outside the shell is drawn with. */
+export const bareFrameOf = (c: Context): BareFrame => ({
+	language: languageOf(c),
+	theme: themeOf(c),
+	assetVersion: assetVersion(),
+});
+
 /** What a page is framed with, for the reader: `conversations` when the route listed them already. */
 export async function frameOf(c: Context, conversations?: readonly ChatSummary[]): Promise<Frame> {
 	const agent = c.get("agent");
@@ -86,9 +95,7 @@ export async function frameOf(c: Context, conversations?: readonly ChatSummary[]
 		viewer: await viewerOf(my),
 		documents: agent.computer,
 		apps: agent.appsOn(),
-		language,
-		theme: themeOf(c),
 		timeZone: config.timeZone,
-		assetVersion: assetVersion(),
+		...bareFrameOf(c),
 	};
 }
