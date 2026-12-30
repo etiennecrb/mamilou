@@ -207,6 +207,39 @@ test("each person's with no way to connect, or a key the server refused, comes b
 	assert.ok(!titles.includes("No way") && !titles.includes("Refused"), "nothing kept");
 });
 
+test("a server that refuses the family's key, or wants one, is said to refuse, not to be away, added or read again", async ({
+	mock,
+}) => {
+	mock.method(console, "error", () => undefined);
+	const keyed = (key: string) => ({ header: "Authorization", key: `Bearer ${key}` });
+	const ofKey = "The server refused that key: check it, and type it again.";
+	for (const [language, key, none] of [
+		["en", ofKey, "The server refused: it may want a key, or each person’s own sign-in."],
+		[
+			"fr",
+			"Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau.",
+			"Le serveur a refusé : il demande peut-être une clé, ou que chacun se connecte.",
+		],
+	] as const) {
+		const said = async (typed: Record<string, string>) => {
+			const form = { ...words("Refusing", DEV_KEY_ADDRESS), ...typed };
+			const page = await (await post(OWNER, "/connectors", form, language)).text();
+			return /role="alert"><section>([^<]*)</.exec(page)?.[1];
+		};
+		assert.equal(await said(keyed(DEV_KEY_REFUSED)), key);
+		assert.equal(await said({}), none);
+	}
+
+	const catalog = agent.as(OWNER).catalog;
+	const form = { ...words("Family words, refused later", DEV_KEY_ADDRESS), ...keyed("family-key") };
+	const review = await reviewOf(await post(OWNER, "/connectors", form));
+	const id = await catalog?.confirm(OWNER, review.id, { modes: {}, sentence: "yours" });
+	await post(OWNER, `/connectors/${id}/key`, keyed(DEV_KEY_REFUSED));
+	const again = await post(OWNER, `/connectors/${id}/read`, {});
+	assert.deepEqual([again.status, await again.text()], [409, ofKey]);
+	await post(OWNER, `/connectors/${id}/remove`, {});
+});
+
 /** An added connector's row on the owner's page, each person's as `rest` says. */
 const added = (id: string, rest: Partial<ModesPage["added"][number]>): ModesPage["added"][number] => ({
 	id,

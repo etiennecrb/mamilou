@@ -5,12 +5,14 @@ import type { Tool } from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import type { McpListing } from "../../shared/mcp.ts";
 import { PersonalKeyError, SignInHeldError } from "../../shared/mcp-auth.ts";
+import { refusalIn } from "../../shared/mcp-failures.ts";
 import { cleanListing, ListingError } from "../../shared/mcp-listing.ts";
 import { mcpToolName } from "../../shared/mcp-names.ts";
 import {
 	type CatalogEntry,
 	CatalogError,
 	type CatalogKey,
+	type CatalogProblem,
 	type CatalogTool,
 	type PersonalKey,
 	type Review,
@@ -133,6 +135,18 @@ export type ReadAs =
  */
 export type ServerRead = (address: string, as: ReadAs, id: string) => Promise<McpListing>;
 
+/** The refusal of a server read as `as` that refused `what` (`refusalIn`): a sign-in, a key, or whoever has neither. */
+function refusalOf(as: ReadAs, what: "key" | "access"): CatalogProblem {
+	if ("own" in as && what === "key") {
+		// Their key stays kept: only a 401 forgets one.
+		return "keyHeld";
+	}
+	if ("signIn" in as || "own" in as) {
+		return "signInRefused";
+	}
+	return "typed" in as || as.key !== undefined ? "keyRefused" : "refused";
+}
+
 /** Reads a server as `read` does, with a CatalogError when it cannot be reached or listed. */
 export function serverReader(read: ServerRead): ServerRead {
 	return async (address, as, id) => {
@@ -160,7 +174,8 @@ export function serverReader(read: ServerRead): ServerRead {
 				throw new CatalogError(problems[error.outcome]);
 			}
 			console.error(`reading the MCP server at ${new URL(address).host} for the catalog failed`, error);
-			throw new CatalogError("unreachable");
+			const refused = refusalIn(error);
+			throw new CatalogError(refused === undefined ? "unreachable" : refusalOf(as, refused));
 		}
 	};
 }
