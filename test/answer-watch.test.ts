@@ -1,9 +1,9 @@
 // Whether a run that failed says so in the transcript (`endsOnError` in `answer-watch.ts`): when it doesn't, a notice
-// says why the message got no answer.
+// says why the message got no answer (`noAnswerText`).
 import "./instance.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { endsOnError } from "../src/agent/answer-watch.ts";
+import { endsOnError, noAnswerText } from "../src/agent/answer-watch.ts";
 
 type Entries = Parameters<typeof endsOnError>[0];
 
@@ -31,3 +31,15 @@ for (const [what, entries, says] of CASES) {
 		assert.equal(await endsOnError(entries as unknown as Entries), says);
 	});
 }
+
+test("the notice of a message with no answer says why in words, never by the name of a failure", () => {
+	assert.equal(noAnswerText("en", "model_error"), "No answer: the model returned an error.");
+	assert.equal(noAnswerText("en", "no_model"), "No answer: its model is no longer offered.");
+	assert.equal(noAnswerText("fr", "no_model"), "Pas de réponse : son modèle n’est plus proposé.");
+	for (const reason of ["interrupted", "restart_limit"]) {
+		assert.equal(noAnswerText("en", reason), "No answer: Mamilou was restarted while answering.");
+	}
+	for (const reason of ["faulted", "orphaned", "reset", "nothing_to_answer", "one Pi Durable adds later"]) {
+		assert.equal(noAnswerText("fr", reason), "Pas de réponse : un problème est survenu.");
+	}
+});

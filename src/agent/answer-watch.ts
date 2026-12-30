@@ -39,7 +39,17 @@ const context = BACKGROUND_CONTEXT;
 const UNANSWERED: Partial<Record<string, MessageKey>> = {
 	no_model: "noticeNoModel",
 	model_error: "noticeModelError",
+	interrupted: "noticeCutOff",
+	restart_limit: "noticeCutOff",
 };
+
+/**
+ * What the notice of a message that got no answer says, by the `reason` its run ended for (Pi Durable's
+ * `RunFailureReason`): one without words of its own is the app's failure, whose name says nothing to a person.
+ */
+export function noAnswerText(language: Language, reason: string): string {
+	return t(language, "noticeNoAnswer", { reason: t(language, UNANSWERED[reason] ?? "noticeFailed") });
+}
 
 /** What a watch works with: the open Harness, the notifications, and what the agent knows of a conversation. */
 type AnswerWatchDeps = {
@@ -351,8 +361,7 @@ export function answerWatch(deps: AnswerWatchDeps) {
 			}
 		}
 		console.error(`message ${settled.id} unanswered: ${settled.reason}`, settled.detail ?? "");
-		const reason = UNANSWERED[settled.reason];
-		return t(language, "noticeNoAnswer", { reason: reason === undefined ? settled.reason : t(language, reason) });
+		return noAnswerText(language, settled.reason);
 	}
 
 	/**

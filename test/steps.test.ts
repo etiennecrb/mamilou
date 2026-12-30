@@ -252,10 +252,16 @@ test("while a run goes on, its trailing steps are drawn by the live part, as one
 
 	// A retry says so on the block, rather than on a line of its own.
 	const retryDocs = {
-		"pi.live": { run: { taskId: 1, inputs: [] }, generation: { retry: { at: 0, error: "overloaded" } } },
+		"pi.live": {
+			run: { taskId: 1, inputs: [] },
+			generation: { retry: { at: 0, error: '529: {"type":"overloaded_error","message":"overloaded"}' } },
+		},
 	};
 	const retrying = await html(Live({ view: view(withResult, retryDocs), language: "en" }));
-	assert.match(retrying, /<span class="activity-label label-shimmer">Retrying after an error: overloaded<\/span>/);
+	assert.match(
+		retrying,
+		/<span class="activity-label label-shimmer">Retrying after an error: overloaded \(529\)<\/span>/,
+	);
 	assert.ok(!retrying.includes("activity-pending"));
 
 	// When the run ends, the transcript is sent again and the group goes back into it.

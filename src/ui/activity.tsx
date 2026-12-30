@@ -11,6 +11,7 @@ import { t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { upTo } from "../shared/text.ts";
 import { ChevronRightIcon, Spinner } from "./icons.tsx";
+import { modelErrorText } from "./model-error.ts";
 import { AssetChip } from "./pictures.tsx";
 import { toolKind, toolLabel } from "./tool-name.ts";
 
@@ -184,7 +185,7 @@ function ToolIcons({ steps }: { steps: readonly StepItem[] }) {
 /** What a run is doing, as its line says it: the retry after an error, the tool that runs, by its name, or thinking. */
 export function workLabel(language: Language, retry: string | undefined, tool: string | undefined): string {
 	if (retry !== undefined) {
-		return t(language, "retrying", { error: retry });
+		return t(language, "retrying", { error: modelErrorText(language, retry) });
 	}
 	return tool === undefined ? t(language, "thinkingNow") : t(language, "runningTool", { name: tool });
 }

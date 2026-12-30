@@ -27,6 +27,15 @@ test("an error that ended the run stays visible", async () => {
 	assert.ok(out.includes("Something went wrong: overloaded"));
 });
 
+test("a failed answer never shows the page of a proxy in front of the model's service", async () => {
+	const page = "502 <!DOCTYPE html>\n<html><head><title>502: Bad gateway</title></head></html>";
+	const shown = view([user("salut"), assistant("", "error", page)]);
+	const out = await html(Entries({ view: shown, language: "fr" }));
+	assert.ok(
+		out.includes("<section>Un problème est survenu : le service du modèle a répondu par une erreur (502)</section>"),
+	);
+});
+
 test("an earlier failed message is not hidden by a later answer to another message", async () => {
 	const out = await html(
 		Entries({ view: view([user("a"), assistant("", "error", "boom"), user("b"), assistant("ok")]), language: "en" }),

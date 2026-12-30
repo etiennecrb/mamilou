@@ -287,7 +287,7 @@ test("the Scheduled page lists the reader's, then the family's, with their runs;
 						},
 						{ due: Date.parse("2027-01-07T06:30:00Z"), at: Date.parse("2027-01-07T14:10:00Z"), state: "skipped" },
 						{ due: Date.parse("2027-01-06T06:30:00Z"), at: 0, state: "failed", limit: "person" },
-						{ due: Date.parse("2027-01-05T06:30:00Z"), at: 0, state: "failed", text: "boom" },
+						{ due: Date.parse("2027-01-05T06:30:00Z"), at: 0, state: "failed", text: "401 no such key" },
 					],
 					next: Date.parse("2027-01-12T06:30:00Z"),
 				},
@@ -315,7 +315,7 @@ test("the Scheduled page lists the reader's, then the family's, with their runs;
 	assert.match(page, /<p class="routine-last" data-state="answered">[\s\S]*?Mon 11 Jan, 07:30: Three things today/);
 	// A run a limit held back is marked as such, for its amber; one that failed is not, and stays red.
 	assert.match(page, /<span class="routine-run-text" data-state="failed" data-limit="person">Not run: this month/);
-	assert.match(page, /<span class="routine-run-text" data-state="failed">Failed: boom/);
+	assert.match(page, /<span class="routine-run-text" data-state="failed">Failed: no such key \(401\)/);
 	assert.match(page, /<article class="routine" id="schedule-2" data-paused="true">/);
 });
 
