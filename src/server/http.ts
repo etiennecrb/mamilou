@@ -3,6 +3,7 @@ import type { Conversation, ConversationId, EntryId, SubmissionId } from "@earen
 import type { Hono, Context as HonoContext } from "hono";
 import { getCookie } from "hono/cookie";
 import type { JSX } from "hono/jsx/jsx-runtime";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Agent } from "../agent/agent.ts";
 import { isSha } from "../shared/file-store.ts";
 import { isLanguage, type Language, preferredLanguage } from "../shared/language.ts";
@@ -121,9 +122,9 @@ export function goTo(c: Context, path: string) {
 }
 
 /** A whole `page`: never cached, since pages are live snapshots. */
-export async function pageResponse(c: Context, page: JSX.Element) {
+export async function pageResponse(c: Context, page: JSX.Element, status: ContentfulStatusCode = 200) {
 	c.header("Cache-Control", "no-store");
-	return c.html(`<!doctype html>${await page.toString()}`);
+	return c.html(`<!doctype html>${await page.toString()}`, status);
 }
 
 /**

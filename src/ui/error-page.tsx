@@ -1,3 +1,5 @@
+// The pages that say a page is missing, refused or failed, in the app's look: the bare status text, or a server's code,
+// would tell a person nothing.
 import { t } from "../i18n.ts";
 import { type BareFrame, BarePage } from "./bare-page.tsx";
 
@@ -31,6 +33,23 @@ export function ErrorPage({
 					{t(language, "backHome")}
 				</a>
 			)}
+		</BarePage>
+	);
+}
+
+/**
+ * What the browser gets as it comes back from a connector's sign-in that did not complete: why, in `reason`, and the way
+ * back to Settings, where it starts again.
+ */
+export function SignInFailedPage({ reason, ...frame }: BareFrame & { reason: string }) {
+	const { language } = frame;
+	return (
+		<BarePage {...frame}>
+			<h1 class="font-display text-2xl font-semibold tracking-tight">{t(language, "signInFailedTitle")}</h1>
+			<p class="text-muted-foreground">{reason}</p>
+			<a class="btn" href="/#settings">
+				{t(language, "backHome")}
+			</a>
 		</BarePage>
 	);
 }
