@@ -539,7 +539,7 @@ test("the model reads what became of each event the person was shown", () => {
 			"The person approved your proposal.",
 			'"Swimming" is in the family calendar (id new-1).',
 			'The person did not approve adding "School holidays": leave it out.',
-			'Google Calendar refused "Bake sale": quota. Nothing was changed for it.',
+			'Nothing was changed for "Bake sale": quota.',
 		].join("\n"),
 	);
 });
@@ -721,6 +721,10 @@ test("a decided card is a record, the events written ticked with their link, and
 	assert.match(closed, /<li><span class="ask-mark"><\/span>/, "the refused event is not ticked");
 	assert.equal(calendarLine(answer, "en"), "Added to the calendar: Swimming\nNot approved: School holidays");
 	assert.equal(calendarLine(answer, "fr"), "Ajouté à l’agenda : Swimming\nRefusé : School holidays");
+	// Google may never have been asked: the calendar no longer connected, or no network.
+	const failed = { action: "delete" as const, events: [{ title: "Dentist", result: "failed" as const }] };
+	assert.equal(calendarLine(failed, "en"), "Not done: Dentist");
+	assert.equal(calendarLine(failed, "fr"), "Pas fait : Dentist");
 });
 
 /** Waits until the conversation is idle, or waits on a card, with `done` true of its transcript, polling the committed view. */
