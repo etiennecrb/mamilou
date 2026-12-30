@@ -165,10 +165,9 @@ function cloudChunks(blocks) {
 
 /**
  * Queues `chunks` with the device's voice for `language`, the first spoken at once (iOS speaks only from within the
- * tap), and calls `done` once the last ends or one fails, unless the reading is over by then; gives back the
- * utterances.
+ * tap), and ends the reading once the last ends, or one fails, which a toast says; gives back the utterances.
  */
-function speakOnDevice(chunks, language, done) {
+function speakOnDevice(chunks, language) {
 	const voice = voiceFor(language);
 	const own = session;
 	const utterances = chunks.map((text) => {
@@ -178,12 +177,14 @@ function speakOnDevice(chunks, language, done) {
 		utterance.addEventListener("error", (event) => {
 			// A cancel fails what was queued: "interrupted" or "canceled", already handled by whoever cancelled.
 			if (own === session && event.error !== "interrupted" && event.error !== "canceled") {
-				done();
+				console.warn("read aloud: the device's voice failed:", event.error);
+				stop();
+				sayFailed(failedLabel());
 			}
 		});
 		return utterance;
 	});
-	utterances.at(-1)?.addEventListener("end", () => own === session && done());
+	utterances.at(-1)?.addEventListener("end", () => own === session && stop());
 	for (const utterance of utterances) {
 		synth.speak(utterance);
 	}
@@ -305,7 +306,7 @@ function fallBack(chunks, language, reason) {
 	}
 	if (onDevice) {
 		const pieces = chunks.flatMap((lines) => lines.flatMap((line) => chunksOf(line)));
-		reading.utterances = speakOnDevice(pieces, language, () => stop());
+		reading.utterances = speakOnDevice(pieces, language);
 		return;
 	}
 	stop();
@@ -347,7 +348,6 @@ function start(item) {
 		reading.utterances = speakOnDevice(
 			blocks.flatMap((block) => chunksOf(block)),
 			language,
-			() => stop(),
 		);
 	}
 	markButton(reading.answer, true);

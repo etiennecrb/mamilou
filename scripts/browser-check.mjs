@@ -2243,7 +2243,10 @@ async function checkKept({ context, base, name, at, check }) {
 	await going.close();
 }
 
-/** For a page before it loads: a voice of the device that reads in silence and never ends, whatever the browser has. */
+/**
+ * For a page before it loads: a voice of the device that reads in silence and never ends, whatever the browser has.
+ * What it reads last is kept, for a check to have it fail.
+ */
 function silentVoice() {
 	window.silenced = 0;
 	const voices = ["en-GB", "fr-FR"].map((lang) => ({
@@ -2254,7 +2257,9 @@ function silentVoice() {
 	}));
 	const synth = Object.assign(new EventTarget(), {
 		getVoices: () => voices,
-		speak: () => {},
+		speak: (utterance) => {
+			window.spoken = utterance;
+		},
 		cancel: () => {
 			window.silenced += 1;
 		},
@@ -2509,6 +2514,17 @@ async function checkGoing({ context, engine, base, from, to, late, name, at, che
 		`${name}: an answer stopped on another page can be read again on its own`,
 		!stopped.reading && stopped.marked === 0,
 		JSON.stringify(stopped),
+	);
+	await press(page.locator("#entries [data-speak]").last());
+	await page.evaluate(() =>
+		window.spoken.dispatchEvent(Object.assign(new Event("error"), { error: "synthesis-failed" })),
+	);
+	const said = await page.locator("#toaster .toast:not([aria-hidden=true]) h2").allTextContents();
+	const failed = { ...(await shown()), said };
+	check(
+		`${name}: a voice that fails as it reads says so`,
+		!failed.reading && failed.marked === 0 && failed.said.join() === "Couldn't read this aloud",
+		JSON.stringify(failed),
 	);
 
 	at("leaving a conversation with a message half written");
