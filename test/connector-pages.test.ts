@@ -264,6 +264,84 @@ test("a key typed for a built-in connector that no longer opens is not said to b
 	});
 });
 
+test("a built-in connector says that its server refused its key or is out, and is ready once its server answers", async (t) => {
+	/** What the web's own server answers now: nothing at all, a refusal, no tool, or its tools. */
+	let now: "down" | "refuses" | "refuses as Google" | "empty" | "answers" = "down";
+	const sent: (string | null)[] = [];
+	const elsewhere = globalThis.fetch;
+	t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+		const url = new URL(input instanceof Request ? input.url : input);
+		if (url.host !== "mcp.exa.ai") {
+			return elsewhere(input, init);
+		}
+		sent.push(new Headers(init?.headers).get("x-api-key"));
+		if (now === "down") {
+			throw new TypeError("fetch failed");
+		}
+		if (now === "refuses") {
+			return new Response("Invalid API key", { status: 401 });
+		}
+		if (now === "refuses as Google") {
+			const reason = { reason: "API_KEY_INVALID", domain: "googleapis.com" };
+			const error = { code: 400, message: "API key not valid. Please pass a valid API key.", details: [reason] };
+			return Response.json({ error }, { status: 400 });
+		}
+		const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { id?: number; method?: string }) : {};
+		if (body.id === undefined) {
+			return new Response(null, { status: 202 });
+		}
+		const result =
+			body.method === "initialize"
+				? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "exa", version: "1" } }
+				: { tools: now === "empty" ? [] : [{ name: "web_search_exa", inputSchema: { type: "object" } }] };
+		return Response.json({ jsonrpc: "2.0", id: body.id, result });
+	});
+	t.mock.method(console, "error", () => undefined);
+	const card = (main: string) =>
+		/<li class="connector" id="connector-web">[\s\S]*?<\/li>/.exec(main)?.[0] ?? assert.fail();
+	const says = (main: string) => ({
+		badge: /<span class="status-badge"[^>]*>([^<]*)</.exec(card(main))?.[1],
+		why: /role="alert">([^<]*)</.exec(card(main))?.[1],
+	});
+	const settings = async () =>
+		(await agent.as(ANN).connectors.settings())
+			.filter(({ connector }) => connector.id === "web")
+			.map(({ available, unset }) => ({ available, unset: unset === true }));
+	const typed = async (key: string) => says(await (await post(OWNER, "/connectors/built-in/web/key", { key })).text());
+
+	assert.deepEqual(await settings(), [{ available: false, unset: true }], "no key yet");
+	const tries = "Mamilou tries again at each change on this page.";
+	assert.deepEqual(await typed("a-key"), {
+		badge: "Not connected",
+		why: `Mamilou could not reach the server, or it did not answer as an MCP server. ${tries}`,
+	});
+	assert.deepEqual(await settings(), [{ available: false, unset: false }], "it has one, and is out");
+	for (const how of ["refuses", "refuses as Google"] as const) {
+		now = how;
+		assert.deepEqual(
+			await typed("wrong-key"),
+			{ badge: "Not connected", why: "The server refused that key: check it, and type it again." },
+			how,
+		);
+	}
+	const removed = await post(OWNER, "/connectors/built-in/web/key/remove", {});
+	assert.deepEqual(says(await removed.text()), { badge: "Needs a key", why: undefined }, "what it refused is gone");
+	now = "empty";
+	assert.deepEqual(await typed("a-key"), { badge: "Not connected", why: `The server lists no tool. ${tries}` });
+
+	// Any change tries again, as the page says, with the key typed last.
+	now = "answers";
+	sent.length = 0;
+	assert.equal((await post(OWNER, "/connectors/built-in/maps/on", { on: "on" })).status, 204);
+	assert.deepEqual([...new Set(sent)], ["a-key"]);
+	const main = async () => (await createApp(agent).fetch(new Request("http://localhost/connectors/main"))).text();
+	assert.deepEqual(says(await main()), { badge: "Ready", why: undefined });
+	assert.deepEqual(await settings(), [{ available: true, unset: false }]);
+
+	const without = await post(OWNER, "/connectors/built-in/web/key/remove", {});
+	assert.deepEqual(says(await without.text()), { badge: "Needs a key", why: undefined });
+});
+
 test("an open connectors page is told of a change once it is kept, and again once it is in use", async () => {
 	const catalog = agent.as(OWNER).catalog;
 	let told = 0;

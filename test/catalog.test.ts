@@ -632,30 +632,42 @@ test("a tool that now says it destroys something is a change to review, though i
 	);
 });
 
-test("each built-in connector says in a badge whether it is ready, and where its key comes from only when it has one", async () => {
-	const row = (id: string, available: boolean, key: "typed" | "deployment" | "none") => ({
+test("each built-in connector says in a badge whether it is ready, and why not, and where its key comes from only when it has one", async () => {
+	const row = (
+		id: string,
+		available: boolean,
+		key: "typed" | "deployment" | "none",
+		problem?: "keyRefused" | "noTools" | "unreachable",
+	) => ({
 		connector: { id, builtIn: true as const },
 		available,
 		on: true,
 		keyed: true,
 		key,
+		...(problem === undefined ? {} : { problem }),
 		calendar: false,
 		tools: [],
 	});
-	const html = String(
-		await ConnectorsView({
-			page: {
-				sealing: false,
-				builtIn: [row("web", true, "deployment"), row("maps", false, "none")],
-				added: [],
-				own: [],
-			},
-			language: "fr",
-		}).toString(),
-	);
-	const card = (id: string) => new RegExp(`id="connector-${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
+	const cards = async (...builtIn: ReturnType<typeof row>[]) => {
+		const page = { sealing: false, builtIn, added: [], own: [] };
+		const html = String(await ConnectorsView({ page, language: "fr" }).toString());
+		return (id: string) => new RegExp(`id="connector-${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? "";
+	};
+	const card = await cards(row("web", true, "deployment"), row("maps", false, "none"));
 	assert.match(card("web"), /<span class="status-badge" data-state="ready">Prêt<\/span>/);
 	assert.match(card("web"), /Utilise la clé du déploiement\./);
 	assert.match(card("maps"), /<span class="status-badge" data-state="attention">Il faut une clé<\/span>/);
 	assert.doesNotMatch(card("maps"), /Utilise la clé/, "no key, no line about it");
+	assert.doesNotMatch(card("web") + card("maps"), /role="alert"/);
+
+	// With its key, what is wrong is its server. Maps still draws its maps without it, and is not ready all the same.
+	const out = await cards(row("web", false, "typed", "keyRefused"), row("maps", true, "typed", "unreachable"));
+	for (const id of ["web", "maps"]) {
+		assert.match(out(id), /<span class="status-badge" data-state="attention">Non connecté<\/span>/);
+	}
+	assert.match(out("web"), /role="alert">Le serveur a refusé cette clé : vérifie-la, puis saisis-la de nouveau\.<\/p>/);
+	assert.match(
+		out("maps"),
+		/role="alert">Mamilou n’a pas pu joindre le serveur, [^<]*\. Mamilou réessaie à chaque changement sur cette page\.<\/p>/,
+	);
 });

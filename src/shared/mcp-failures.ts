@@ -1,7 +1,13 @@
 // What a call of an MCP server's tool that failed was: the server's own answer, or none at all, or a person's own
 // connection that could not make it.
 
-import { McpConnectionClosedError, McpError, McpHttpError, McpTimeoutError } from "@earendil-works/pi-mcp";
+import {
+	McpConnectionClosedError,
+	McpError,
+	McpHttpError,
+	McpInitializeRejectedError,
+	McpTimeoutError,
+} from "@earendil-works/pi-mcp";
 import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth";
 import { PersonalKeyError, SignInHeldError } from "./mcp-auth.ts";
 import { TimedOutError } from "./mcp-connection.ts";
@@ -44,6 +50,22 @@ export function failureOf(error: unknown): McpFailure | undefined {
 		return { answered: true, text: `HTTP ${error.status}: ${error.message}` };
 	}
 	return unanswered(error) ? { answered: false, text: (error as Error).message } : undefined;
+}
+
+/** What a Google server says, with a 400, of a key it does not know: its reason, and its words. */
+const GOOGLE_REFUSAL = /API_KEY_INVALID|API key not valid/;
+
+/** What `error` says a server refused: the key it was asked with, by its own words, or whoever asked; else nothing. */
+export function refusalIn(error: unknown): "key" | "access" | undefined {
+	// pi-mcp asks once more, another way, after a 400 to its first request: that first answer is the one that says why.
+	const answer = error instanceof McpInitializeRejectedError ? error.rejection : error;
+	if (!(answer instanceof McpHttpError)) {
+		return undefined;
+	}
+	if (answer.status === 401 || answer.status === 403) {
+		return "access";
+	}
+	return answer.status === 400 && GOOGLE_REFUSAL.test(answer.body) ? "key" : undefined;
 }
 
 /**

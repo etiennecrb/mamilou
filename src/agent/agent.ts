@@ -497,6 +497,7 @@ export async function openAgent(
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
+		hasKey: (id) => host.keyOf(id) !== "none",
 	});
 	// What the conversations ask of the rest (`conversations-needs.ts`).
 	const forChats = conversationsNeeds({ harness, now, owner: config.ownerEmail, costs, connectors: keeper, cards });

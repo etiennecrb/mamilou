@@ -26,10 +26,11 @@ function toConnectHint(personal: NonNullable<ConnectorSetting["personal"]>): Mes
 
 /**
  * One connector's row in Settings: its switch, which posts at once and answers nothing, since the switch already shows
- * what it says. One that is not set up has its switch off and disabled, and says so. Each says whose it is: the
- * family's, or each person's, which offers what it takes until they connected it, Connect for their own sign-in and a
- * field for their own key, and Disconnect after, with their own modes for its tools (`modes`). A key saved answers with
- * this row again, connected, or saying why the key was refused (`refused`), the field empty: a key is never sent back.
+ * what it says. One not set up, or out for now, has its switch off and disabled, and says which. Each says whose it is:
+ * the family's, or each person's, which offers what it takes until they connected it, Connect for their own sign-in and
+ * a field for their own key, and Disconnect after, with their own modes for its tools (`modes`). A key saved answers
+ * with this row again, connected, or saying why the key was refused (`refused`), the field empty: a key is never sent
+ * back.
  */
 export function ConnectorRow({
 	setting,
@@ -104,7 +105,7 @@ export function ConnectorRow({
 			hint={
 				<>
 					<p>{copy.about}</p>
-					{!available && <p>{t(language, "connectorUnavailable")}</p>}
+					{!available && <p>{t(language, setting.unset === true ? "connectorUnset" : "connectorOut")}</p>}
 					<p>{t(language, personal === undefined ? "whoseFamily" : "whosePerson")}</p>
 					{toConnect && <p>{t(language, toConnectHint(personal))}</p>}
 					{personal?.connected !== undefined && (

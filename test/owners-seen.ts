@@ -77,8 +77,10 @@ export function callingWhatIsAsked() {
 	return { built, requests, last: () => `seen-${calls}` };
 }
 
+/** A connector, and why it is not available, which older versions did not say. */
+type Row = { connector: { id: string; builtIn: boolean }; problem?: unknown; unset?: unknown };
 /** A connector's row, one of the app's own by its id: the pages have its name and its sentence, not the app. */
-const named = <T extends { connector: { id: string; builtIn: boolean } }>({ connector, ...rest }: T) => ({
+const named = <T extends Row>({ connector, problem: _problem, unset: _unset, ...rest }: T) => ({
 	connector: connector.builtIn ? connector.id : connector,
 	...rest,
 });

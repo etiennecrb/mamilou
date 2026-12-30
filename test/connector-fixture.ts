@@ -167,6 +167,7 @@ export async function withConnectors(reach: Reach, use: (fixture: Connectors) =>
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
+		hasKey: (id) => host.keyOf(id) !== "none",
 	});
 	try {
 		await use({

@@ -184,6 +184,7 @@ async function withModes(use: (fixture: Fixture) => Promise<void>) {
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map((extension) => extension.name)),
 		catalog: () => host.state(),
+		hasKey: (id) => host.keyOf(id) !== "none",
 	});
 	const fixture: Fixture = {
 		harness,

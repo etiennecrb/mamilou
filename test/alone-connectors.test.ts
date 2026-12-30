@@ -84,6 +84,7 @@ async function assistant() {
 		byName: (name) => registry.snapshot().extension(name),
 		defaults: () => new Set(host.defaults().map(({ name }) => name)),
 		catalog: () => host.state(),
+		hasKey: (id) => host.keyOf(id) !== "none",
 	});
 	return {
 		...app,

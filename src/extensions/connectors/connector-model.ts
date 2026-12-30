@@ -272,10 +272,12 @@ export function personalOf(entry: Pick<CatalogEntry, "signIn" | "personalKey">):
 	return { personal: { signIn: entry.signIn !== undefined, ...(key === undefined ? {} : { key }) } };
 }
 
-/** A connector as Settings shows it: whether it is set up, and the person's choice. */
+/** A connector as Settings shows it: whether conversations can have it now, and the person's choice. */
 export type ConnectorSetting = {
 	connector: ConnectorView;
 	available: boolean;
+	/** For one not available: whether it was never set up, not only out for now, as when its server is down. */
+	unset?: true;
 	on: boolean;
 	/**
 	 * For a connector each person's: the ways it offers, and how this person connected it, by their sign-in or their

@@ -15,7 +15,7 @@ import { KEY_MAX } from "../extensions/connectors/catalog-model.ts";
 import { type MessageKey, t } from "../i18n.ts";
 import type { Language } from "../shared/language.ts";
 import { AddForm, type AddValues, KeyFields, WordsFields } from "./connector-form.tsx";
-import { modeText, waysText } from "./connector-words.ts";
+import { modeText, problemText, waysText } from "./connector-words.ts";
 import { EmptyState } from "./empty.tsx";
 import { Fold } from "./fold.tsx";
 import { Field, Switch } from "./form.tsx";
@@ -118,6 +118,14 @@ const KEY_STATES: Record<Exclude<ModesPage["builtIn"][number]["key"], "none">, M
 	deployment: "catalogKeyDeployment",
 };
 
+/** What a built-in connector's badge says: a connector without its key, or whose server is out, is offered to no one. */
+function badgeOf(row: ModesPage["builtIn"][number]): MessageKey {
+	if (row.available && row.problem === undefined) {
+		return "catalogReady";
+	}
+	return row.key === "none" ? "catalogNeedsKey" : "catalogOut";
+}
+
 /**
  * A connector's key typed again, folded: its fields, Save, and with `remove`, the words of the button that drops it.
  */
@@ -153,7 +161,7 @@ function KeyFold({
 	);
 }
 
-/** A built-in connector: its default, where its key comes from and a new one, and its tools' modes. */
+/** A built-in connector: its default, where its key comes from, why it is out, a new key, and its tools' modes. */
 function BuiltInCard({
 	row,
 	sealing,
@@ -169,6 +177,7 @@ function BuiltInCard({
 	const id = `connector-${connector.id}`;
 	const copy = connectorCopy(language, connector);
 	const post = `/connectors/built-in/${connector.id}`;
+	const badge = badgeOf(row);
 	return (
 		<li class="connector" id={id}>
 			<div class="connector-head">
@@ -179,12 +188,17 @@ function BuiltInCard({
 					<span class="text-sm font-medium">{copy.label}</span>
 					<span class="text-xs text-muted-foreground">{copy.about}</span>
 				</div>
-				{/* Whether conversations can have it now: a connector without its key is offered to no one. */}
-				<span class="status-badge" data-state={row.available ? "ready" : "attention"}>
-					{t(language, row.available ? "catalogReady" : "catalogNeedsKey")}
+				<span class="status-badge" data-state={badge === "catalogReady" ? "ready" : "attention"}>
+					{t(language, badge)}
 				</span>
 			</div>
 			{row.key !== "none" && <p class="text-xs text-muted-foreground">{t(language, KEY_STATES[row.key])}</p>}
+			{row.problem !== undefined && (
+				<p class="text-xs text-destructive" role="alert">
+					{problemText(language, row.problem)}
+					{row.problem !== "keyRefused" && ` ${t(language, "catalogTriesAgain")}`}
+				</p>
+			)}
 			<DefaultSwitch id={id} post={`${post}/on`} on={row.on} language={language} />
 			{sealing && row.keyed && (
 				<KeyFold

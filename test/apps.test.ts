@@ -329,6 +329,7 @@ test("the family's apps connector brings the apps section with its switch, and a
 			byName: (name) => installed.find((extension) => extension.name === name),
 			defaults: () => new Set(),
 			catalog: () => state,
+			hasKey: () => false,
 			builtIn: BUILT_IN,
 			offered: () => true,
 			turnedOff: async () => false,

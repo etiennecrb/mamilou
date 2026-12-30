@@ -18,7 +18,7 @@ type ConnectorPagesDeps = Pick<ConnectorsNeeds, "builtIn"> & {
 	connectors: Connectors;
 	signIns: SignIns;
 	/** What is connected now, whose open connection a changed sign-in or key closes. */
-	host: Pick<ConnectorHost, "tools" | "keyOf" | "drop">;
+	host: Pick<ConnectorHost, "tools" | "keyOf" | "problemOf" | "drop">;
 };
 
 export function connectorPages({ builtIn, catalog, connectors, signIns, host }: ConnectorPagesDeps) {
@@ -38,6 +38,7 @@ export function connectorPages({ builtIn, catalog, connectors, signIns, host }: 
 					on: state.builtIn[connector.id]?.on ?? true,
 					keyed: takesKey(connector),
 					key: host.keyOf(connector.id),
+					...plain({ problem: host.problemOf(connector.id) }),
 					tools: tools.builtIn[connector.id] ?? [],
 				})),
 			// Never a key or a client's secret: a key's header, and how each person connects one each person's.
