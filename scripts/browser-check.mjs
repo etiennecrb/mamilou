@@ -15,12 +15,12 @@
 // model picker, an answer's actions with its timing, as buttons on a wide screen and as a menu on a phone, and a
 // message's editor, opened from its menu by a long press on a touch screen, and kept while an answer runs; the home
 // composer's text at the left; and, on a phone, the composer's pill on one line beside an answer's Stop, an answer's
-// button tapped while the composer is open, what Back closes, the sidebar a deleted thread leaves open, a conversation
-// with long content that slides nothing sideways, and no toast as a page comes back to the foreground while its stream
-// reconnects; and a person removed from the family once their address was typed, in a dialog whose list shows when more
-// is below, and the notice that says so, which a finger pushes up and away. What a context changes is its own, but for
-// the faux apps service's one app, which the contexts take turns with (`withApp`). Before them, it counts what a letter
-// typed in a long conversation costs (`checkCost`).
+// button tapped while the composer is open, the sidebar its own button closes, what Back closes, the sidebar a deleted
+// thread leaves open, a conversation with long content that slides nothing sideways, and no toast as a page comes back
+// to the foreground while its stream reconnects; and a person removed from the family once their address was typed, in a
+// dialog whose list shows when more is below, and the notice that says so, which a finger pushes up and away. What a
+// context changes is its own, but for the faux apps service's one app, which the contexts take turns with (`withApp`).
+// Before them, it counts what a letter typed in a long conversation costs (`checkCost`).
 // `safari`, on a Mac only and never by default, checks Safari itself through its own driver (`safari()` below).
 //
 //   npm run build && node scripts/browser-check.mjs [chromium] [webkit] [safari]
@@ -2919,6 +2919,7 @@ async function checkLeaving({ context, base, from, to, app, narrow, name, at, ch
 /**
  * Android's Back on a phone closes what is in front, and only then leaves the page: a menu, the sidebar under it, the
  * panel. No browser here has that button: a stand-in for `CloseWatcher`, which hands it over, says what would get it.
+ * The sidebar's own button closes it too, for good, and leaves Back nothing to close.
  */
 async function checkBack({ context, base, path, name, at, check }) {
 	at("pressing Back on a phone");
@@ -2971,6 +2972,10 @@ async function checkBack({ context, base, path, name, at, check }) {
 	await page.keyboard.press("Escape");
 	await page.waitForTimeout(400);
 	const escaped = await pressed();
+	await opens("#view .main-sidebar-toggle");
+	await opens("#sidebar [data-sidebar-toggle]");
+	const hidden = await pressed();
+	check(`${name}: the sidebar's own button closes it`, hidden === "", hidden);
 	await opens("#view [data-panel-toggle]");
 	const pane = await pressed();
 	check(

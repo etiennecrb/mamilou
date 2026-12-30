@@ -125,6 +125,8 @@ export function Sidebar({
 						<img src={`/icon.svg?v=${assetVersion}`} alt="" />
 					</span>
 					<span class="truncate font-display text-lg font-semibold tracking-tight">{assistantName()}</span>
+					{/* app/sidebar.js closes the sidebar on a press: on a phone Basecoat, left to close it too, would do so
+					    first, and the toggle after it would open it again. */}
 					<button
 						class="btn ms-auto"
 						data-variant="ghost"
@@ -136,6 +138,7 @@ export function Sidebar({
 						data-side="bottom"
 						data-align="center"
 						data-sidebar-toggle
+						data-keep-mobile-sidebar-open
 					>
 						<PanelLeftIcon />
 					</button>
