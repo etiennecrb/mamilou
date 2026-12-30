@@ -51,11 +51,13 @@ After each change in `.env`, run `docker compose up -d`.
 
     1. Is Tailscale on, on the device you use, with an account of your tailnet?
     2. Did Tailscale [take the auth key](#a-container-restarts)?
-    3. Does it answer `502` after an [update](update.md)? The update stopped half way. Run `docker compose up -d --build`, as a restart isn't enough.
+    3. Does it answer `502`, or say "Can't reach Mamilou", after an [update](update.md)? The update stopped half way. Run `docker compose up -d --build`, as a restart isn't enough.
     4. On the [Machines page](https://login.tailscale.com/admin/machines), is `mamilou` there and connected? If it says **Expired**, choose **Temporarily extend key**, then **Disable key expiry**.
     5. On the [DNS page](https://login.tailscale.com/admin/dns), are **MagicDNS** and **HTTPS Certificates** on?
 
 === "Cloudflare Access"
+
+    A device that opened Mamilou before says "Can't reach Mamilou" in place of the first two errors. A private window shows which one it is.
 
     | What you see | What to do |
     | --- | --- |

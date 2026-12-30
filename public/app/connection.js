@@ -100,7 +100,8 @@ document.addEventListener("live:outdated", (event) => {
 // a toast that goes by itself. Other 4xx answers are the app's own refusals, which the page shows where they belong; the
 // composer says itself that a message could not be sent.
 const toaster = () => document.getElementById("toaster");
-const UNANSWERED = new Set([0, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
+// Those a proxy answers with in the app's place, which the service worker knows too (public/sw.js).
+const UNANSWERED = new Set([0, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530]);
 /** Whether a request answered with `status` got no answer of Mamilou's: 0 when nothing came back. */
 export const unanswered = (status) => UNANSWERED.has(status);
 const STREAM_GRACE_MS = 3000;

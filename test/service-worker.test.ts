@@ -1,5 +1,5 @@
-// The service worker (public/sw.js), run on stand-ins for what a browser gives one: what a push shows, and the page a
-// tap on it opens, or goes to.
+// The service worker (public/sw.js), run on stand-ins for what a browser gives one: what a push shows, the page a tap on
+// it opens, or goes to, and the page that shows in place of one the app does not answer.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,8 +35,17 @@ function openWindow(path: string, answers: boolean) {
 	return { client, asked, sent };
 }
 
-/** The worker with `windows` open: what it showed, what it opened, and `send`, which gives it an event. */
-function worker(windows: object[] = []) {
+/** What the network answers a page: a response, or none at all. */
+type Network = () => Promise<Response>;
+
+/** The offline page, as the worker cached it. */
+const OFFLINE = new Response("the offline page");
+
+/**
+ * The worker with `windows` open, on `network`, the offline page `cached` or not yet: what it showed, what it opened, and
+ * `send`, which gives it an event.
+ */
+function worker(windows: object[] = [], { network, cached = true }: { network?: Network; cached?: boolean } = {}) {
 	const handlers = new Map<string, (event: object) => void>();
 	const shown: Shown[] = [];
 	const opened: string[] = [];
@@ -52,7 +61,19 @@ function worker(windows: object[] = []) {
 	const soon = (run: (value: unknown) => void, _ms: number, value: unknown) => setTimeout(run, 0, value);
 	runInContext(
 		readFileSync(join(PUBLIC_DIR, "sw.js"), "utf8"),
-		createContext({ self, location, URL, MessageChannel: Channel, setTimeout: soon }),
+		createContext({
+			self,
+			location,
+			URL,
+			MessageChannel: Channel,
+			setTimeout: soon,
+			Response,
+			fetch: network,
+			caches: {
+				match: async (page: string, { cacheName }: { cacheName: string }) =>
+					cached && page === "/offline" && cacheName === "offline-1" ? OFFLINE : undefined,
+			},
+		}),
 	);
 	const send = async (type: string, event: object) => {
 		const until: Promise<unknown>[] = [];
@@ -63,7 +84,20 @@ function worker(windows: object[] = []) {
 	const push = (message: string) => send("push", { data: { json: () => JSON.parse(message) } });
 	const tap = (notification: { data: { navigate?: string } }) =>
 		send("notificationclick", { notification: { ...notification, close: () => {} } });
-	return { shown, opened, push, tap };
+	/** What a reader who goes to a page gets, the answer the browser asked for ahead (`preloaded`) or the network's. */
+	const load = async (preloaded?: Promise<Response | undefined>) => {
+		let answer: Promise<Response> | undefined;
+		handlers.get("fetch")?.({
+			request: { mode: "navigate", method: "GET", url: `${ORIGIN}/c/12` },
+			preloadResponse: preloaded ?? Promise.resolve(undefined),
+			respondWith: (response: Promise<Response>) => {
+				answer = response;
+			},
+		});
+		assert.ok(answer, "the worker answers a page");
+		return answer;
+	};
+	return { shown, opened, push, tap, load };
 }
 
 test("a push shows its notification, and a tap on it opens its conversation, never a page of another site", async () => {
@@ -109,4 +143,82 @@ test("a push that does not read as a notification still shows, under the app's a
 	assert.equal(notification.title, "chat.example.org");
 	await tap(notification);
 	assert.deepEqual(opened, [`${ORIGIN}/`]);
+});
+
+/** The statuses `file` takes for a proxy's answer in the app's place. */
+function gatewaysIn(file: string): number[] {
+	const list = /const UNANSWERED = new Set\(\[([\d, ]+)\]\);/.exec(readFileSync(join(PUBLIC_DIR, file), "utf8"))?.[1];
+	assert.ok(list, `${file} has its list`);
+	return list.split(",").map(Number);
+}
+
+test("a page the app does not answer, or a proxy does in its place, is the offline page", async () => {
+	const down = async () => Promise.reject(new TypeError("Failed to fetch"));
+	const gone = async () => Response.error();
+	const proxies = gatewaysIn("sw.js").map(
+		(status) => async () => new Response("<html>a proxy's page</html>", { status }),
+	);
+	assert.equal(proxies.length, 11);
+	for (const network of [down, gone, ...proxies]) {
+		assert.equal(await worker([], { network }).load(), OFFLINE, "from the network");
+		assert.equal(await worker([], { network: down }).load(network()), OFFLINE, "asked for ahead");
+	}
+	// Not cached yet, there is nothing better to show than what came.
+	const early = await worker([], { network: proxies[0], cached: false }).load();
+	assert.equal(early.status, 502);
+	assert.equal(
+		(await worker([], { network: down, cached: false }).load()).type,
+		"error",
+		"the browser's own error page",
+	);
+});
+
+test("a page the app answers goes through as it came: an error of its own, a refusal, or a sign-in it asks for", async () => {
+	for (const status of [200, 303, 401, 403, 404, 429, 500]) {
+		const answer = new Response(status === 303 ? null : "a page", { status });
+		assert.equal(await worker([], { network: async () => answer }).load(), answer, `${status}`);
+		const ahead = worker([], { network: () => assert.fail("asked for twice") });
+		assert.equal(await ahead.load(Promise.resolve(answer)), answer, `${status}, asked for ahead`);
+	}
+});
+
+test("the page, its service worker and the offline page take the same statuses for a proxy's", () => {
+	const proxies = gatewaysIn("sw.js");
+	assert.deepEqual(gatewaysIn("offline.js"), proxies);
+	assert.deepEqual(
+		gatewaysIn("app/connection.js"),
+		[0, ...proxies],
+		"a request of the page's has no answer at all too",
+	);
+});
+
+test("the offline page loads its reader's page again once the app answers, not while a proxy does in its place", async () => {
+	const proxy = async () => new Response("a proxy's page", { status: 502 });
+	const down = async () => Promise.reject(new TypeError("Failed to fetch"));
+	const back = async () => new Response("ok");
+	const signIn = async () => new Response(null, { status: 302 });
+	let network: Network = down;
+	let loads = 0;
+	const document = Object.assign(new EventTarget(), { visibilityState: "visible", querySelector: () => null });
+	runInContext(
+		readFileSync(join(PUBLIC_DIR, "offline.js"), "utf8"),
+		createContext({
+			document,
+			addEventListener: () => {},
+			setInterval: () => {},
+			fetch: (path: string) => (path === "/healthz" ? network() : assert.fail(`asked for ${path}`)),
+			location: { reload: () => loads++ },
+		}),
+	);
+	for (const [answers, loaded] of [
+		[down, 0],
+		[proxy, 0],
+		[back, 1],
+		[signIn, 2],
+	] as const) {
+		network = answers;
+		document.dispatchEvent(new Event("visibilitychange"));
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(loads, loaded);
+	}
 });
